@@ -2,16 +2,16 @@
 # Made by Sinfallas <sinfallas@yahoo.com>
 # Licence: GPL-2
 LC_ALL=C
-echo $BASHPID > /tmp/"$(basename $0)".pid
+echo $BASHPID > /tmp/"$(basename $0)_$$".pid
 
 function clean_1() {
-	rm -f /tmp/$(basename $0).pid
+	rm -f /tmp/"$(basename $0)_$$".pid
 }
 
 trap "clean_1; exit" 0 1 2 3 15
 
 function agregar() {
-	if [[ $? = 0 ]]; then
+	if [[ $1 -eq 0 ]]; then
 		echo -e "\e[00;1;92mArchivos agregados correctamente.\e[00m"
 	else
 		echo -e "\e[00;31mError al agregar archivos.\e[00m"
@@ -20,7 +20,7 @@ function agregar() {
 }
 
 function hacercommit() {
-	if [[ $? = 0 ]]; then
+	if [[ $1 -eq 0 ]]; then
 		echo -e "\e[00;1;92mCommit realizado correctamente.\e[00m"
 	else
 		echo -e "\e[00;31mError al realizar commit.\e[00m"
@@ -29,7 +29,7 @@ function hacercommit() {
 }
 
 function hacerpush() {
-	if [[ $? = 0 ]]; then
+	if [[ $1 -eq 0 ]]; then
 		echo -e "\e[00;1;92mEnvio realizado correctamente.\e[00m"
 	else
 		echo -e "\e[00;31mError al realizar envio.\e[00m"
@@ -37,54 +37,71 @@ function hacerpush() {
 	fi
 }
 
+function gitlog() {
+	git log --graph --decorate --all > changelog
+	git add .
+	agregar $?
+	git commit -m "* changelog"
+	hacercommit $?
+	git push --all
+	hacerpush $?
+}
+
+function gitlog_signed() {
+	git log --graph --decorate --all > changelog
+	git add .
+	agregar $?
+	git commit -S -m "* changelog"
+	hacercommit $?
+	git push --all
+	hacerpush $?
+}
+
+function gitrefresh() {
+	git fetch --all --tags
+	git pull --rebase --all
+	git checkout
+	git status -s
+}
+
 case "$1" in
 	up)
 		git add .
-		agregar
-		git commit -a
-		hacercommit
+		agregar $?
+		git commit -m "${2:-"Actualizacion automatica"}"
+		hacercommit $?
 		git push --all
-		hacerpush
+		hacerpush $?
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
 		;;
 
 	up-all)
-		for i in $(find . -maxdepth 1 -type d | cut -c 3-50); do
-			cd $i
+		for i in */; do
+			[ -d "$i" ] || continue
+			cd "$i" || continue
 			echo -e "\e[00;1;92m$(pwd)\e[00m"
 			git add .
-			agregar
-			git commit -a -m $2
-			hacercommit
+			agregar $?
+			git commit -m "${2:-"Actualizacion automatica"}"
+			hacercommit $?
 			git push --all
-			hacerpush
+			hacerpush $?
 			cd ..
 		done
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
 		;;
 
 	change)
-		git log --decorate > changelog
-		git add .
-		agregar
-		git commit -a -m "* changelog"
-		hacercommit
-		git push --all
-		hacerpush
+		gitlog
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
 		;;
 
 	change-all)
-		for i in $(find . -maxdepth 1 -type d | cut -c 3-50); do
-			cd $i
+		for i in */; do
+			[ -d "$i" ] || continue
+			cd "$i" || continue
 			echo -e "\e[00;1;92m$(pwd)\e[00m"
-			git log --decorate > changelog
-			git add .
-			agregar
-			git commit -a -m "* changelog"
-			hacercommit
-			git push --all
-			hacerpush
+			gitlog
 			cd ..
 		done
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
@@ -93,94 +110,80 @@ case "$1" in
 	sconfig)
 		git config commit.gpgsign true
 		git config --global commit.gpgsign true
-		git config --global user.signingkey $2
+		git config --global user.signingkey "$2"
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
 		;;
 
 	sup)
 		git add .
-		agregar
-		git commit -S -a
-		hacercommit
+		agregar $?
+		git commit -S -m "${2:-"Actualizacion automatica firmada"}"
+		hacercommit $?
 		git push --all
-		hacerpush
+		hacerpush $?
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
 		;;
 
 	sup-all)
-		for i in $(find . -maxdepth 1 -type d | cut -c 3-50); do
-			cd $i
+		for i in */; do
+			[ -d "$i" ] || continue
+			cd "$i" || continue
 			echo -e "\e[00;1;92m$(pwd)\e[00m"
 			git add .
-			agregar
-			git commit -S -a -m $2
-			hacercommit
+			agregar $?
+			git commit -S -m "${2:-"Actualizacion automatica firmada"}"
+			hacercommit $?
 			git push --all
-			hacerpush
+			hacerpush $?
 			cd ..
 		done
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
 		;;
 
 	schange)
-		git log --decorate > changelog
-		git add .
-		agregar
-		git commit -S -a -m "* changelog"
-		hacercommit
-		git push --all
-		hacerpush
+		gitlog_signed
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
 		;;
 
 	schange-all)
-		for i in $(find . -maxdepth 1 -type d | cut -c 3-50); do
-			cd $i
+		for i in */; do
+			[ -d "$i" ] || continue
+			cd "$i" || continue
 			echo -e "\e[00;1;92m$(pwd)\e[00m"
-			git log --decorate > changelog
-			git add .
-			agregar
-			git commit -S -a -m "* changelog"
-			hacercommit
-			git push --all
-			hacerpush
+			gitlog_signed
 			cd ..
 		done
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
 		;;
 
 	refresh-all)
-		for i in $(find . -maxdepth 1 -type d | cut -c 3-50); do
-    			cd $i
+		for i in */; do
+			[ -d "$i" ] || continue
+			cd "$i" || continue
 			echo -e "\e[00;1;92m$(pwd)\e[00m"
-			git fetch --all --tags
-			git pull --rebase --all
-			git checkout
-			git status -s
+			gitrefresh
 			cd ..
 		done
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
 		;;
 
 	refresh)
-		git fetch --all --tags
-		git pull --rebase --all
-		git checkout
-		git status -s
+		gitrefresh
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
 		;;
 
 	unlock)
-		find . -name *.lock | rm
+		find . -name "*.lock" -type f -delete
 		git rebase origin/master
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
 		;;
 
 	unlock-all)
-		for i in $(find . -maxdepth 1 -type d | cut -c 3-50); do
-    			cd $i
+		for i in */; do
+			[ -d "$i" ] || continue
+			cd "$i" || continue
 			echo -e "\e[00;1;92m$(pwd)\e[00m"
-			find . -name *.lock | rm
+			find . -name "*.lock" -type f -delete
 			cd ..
 		done
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
@@ -191,22 +194,23 @@ case "$1" in
 			echo -e "\e[00;31mERROR: DEBES SER ROOT\e[00m"
 			exit 1
 		fi
-		apt -qq update
-		apt -y install git gnupg ssh
+		export DEBIAN_FRONTEND=noninteractive
+		apt-get -qq update
+		apt-get -y install git gnupg ssh
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
 		;;
 
 	config)
-		git config --global user.email "$3"
-		git config --global user.name "$1" "$2"
+		git config --global user.email "$4"
+		git config --global user.name "$2 $3"
 		;;
 
 	reset-soft)
-		git reset --soft HEAD-1
+		git reset --soft HEAD~1
 		;;
 
 	reset-hard)
-		git reset --hard HEAD-1
+		git reset --hard HEAD~1
 		;;
 
 	*)
