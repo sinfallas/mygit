@@ -58,9 +58,8 @@ function gitlog_signed() {
 }
 
 function gitrefresh() {
-	git fetch --all --tags
-	git pull --rebase --all
-	git checkout
+	git fetch --all --tags --prune
+	git pull --rebase --autostash
 	git status -s
 }
 
