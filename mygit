@@ -2,106 +2,84 @@
 # Made by Sinfallas <sinfallas@yahoo.com>
 # Licence: GPL-2
 LC_ALL=C
-echo $BASHPID > /tmp/"$(basename $0)_$$".pid
+LOCKFILE="/tmp/$(basename "$0")_$(whoami).lock"
+exec 150>"$LOCKFILE"
 
-function clean_1() {
-	rm -f /tmp/"$(basename $0)_$$".pid
-}
+if ! flock -n 150; then
+	echo -e "\e[00;31mERROR: Otra instancia se encuentra en ejecucion.\e[00m"
+	exit 1
+fi
 
-trap "clean_1; exit" 0 1 2 3 15
-
-function agregar() {
-	if [[ $1 -eq 0 ]]; then
-		echo -e "\e[00;1;92mArchivos agregados correctamente.\e[00m"
+comprobar_exito() {
+	local codigo=$1
+	local accion=$2
+	if [[ $codigo -eq 0 ]]; then
+		echo -e "\e[00;1;92m$accion correctamente.\e[00m"
 	else
-		echo -e "\e[00;31mError al agregar archivos.\e[00m"
+		echo -e "\e[00;31mError al realizar: $accion.\e[00m"
 		exit 1
 	fi
 }
 
-function hacercommit() {
-	if [[ $1 -eq 0 ]]; then
-		echo -e "\e[00;1;92mCommit realizado correctamente.\e[00m"
-	else
-		echo -e "\e[00;31mError al realizar commit.\e[00m"
-		exit 1
-	fi
-}
-
-function hacerpush() {
-	if [[ $1 -eq 0 ]]; then
-		echo -e "\e[00;1;92mEnvio realizado correctamente.\e[00m"
-	else
-		echo -e "\e[00;31mError al realizar envio.\e[00m"
-		exit 1
-	fi
-}
-
-function gitlog() {
-	git log --graph --decorate --all > changelog
+ejecutar_up() {
+	local mensaje=$1
+	local firmar=$2
 	git add .
-	agregar $?
-	git commit -m "* changelog"
-	hacercommit $?
+	comprobar_exito $? "Archivos agregados"
+	git commit $firmar -m "$mensaje"
+	comprobar_exito $? "Commit realizado"
 	git push --all
-	hacerpush $?
+	comprobar_exito $? "Envío realizado"
 }
 
-function gitlog_signed() {
+generar_changelog() {
+	local firmar=$1
 	git log --graph --decorate --all > changelog
-	git add .
-	agregar $?
-	git commit -S -m "* changelog"
-	hacercommit $?
-	git push --all
-	hacerpush $?
+	ejecutar_up "* changelog" "$firmar"
 }
 
-function gitrefresh() {
+gitrefresh() {
 	git fetch --all --tags --prune
 	git pull --rebase --autostash
 	git status -s
 }
 
+desbloquear_rama() {
+	find . -name "*.lock" -type f -delete
+	git pull --rebase origin HEAD
+}
+
 case "$1" in
 	up)
-		git add .
-		agregar $?
-		git commit -m "${2:-"Actualizacion automatica"}"
-		hacercommit $?
-		git push --all
-		hacerpush $?
+		ejecutar_up "${2:-"Actualizacion automatica"}" ""
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
 		;;
 
 	up-all)
 		for i in */; do
 			[ -d "$i" ] || continue
-			cd "$i" || continue
-			echo -e "\e[00;1;92m$(pwd)\e[00m"
-			git add .
-			agregar $?
-			git commit -m "${2:-"Actualizacion automatica"}"
-			hacercommit $?
-			git push --all
-			hacerpush $?
-			cd ..
+			(
+				cd "$i" || exit 1
+				echo -e "\e[00;1;92m$(pwd)\e[00m"
+				ejecutar_up "${2:-"Actualizacion automatica"}" ""
+			)
 		done
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
 		;;
 
 	change)
-		gitlog
+		generar_changelog ""
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
 		;;
 
 	change-all)
 		for i in */; do
 			[ -d "$i" ] || continue
-			cd "$i" || continue
-			echo -e "\e[00;1;92m$(pwd)\e[00m"
-			gitlog
-			cd ..
+			(
+				cd "$i" || exit 1
+				echo -e "\e[00;1;92m$(pwd)\e[00m"
+				generar_changelog ""
+			)
 		done
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
 		;;
@@ -114,54 +92,35 @@ case "$1" in
 		;;
 
 	sup)
-		git add .
-		agregar $?
-		git commit -S -m "${2:-"Actualizacion automatica firmada"}"
-		hacercommit $?
-		git push --all
-		hacerpush $?
+		ejecutar_up "${2:-"Actualizacion automatica firmada"}" "-S"
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
 		;;
 
 	sup-all)
 		for i in */; do
 			[ -d "$i" ] || continue
-			cd "$i" || continue
-			echo -e "\e[00;1;92m$(pwd)\e[00m"
-			git add .
-			agregar $?
-			git commit -S -m "${2:-"Actualizacion automatica firmada"}"
-			hacercommit $?
-			git push --all
-			hacerpush $?
-			cd ..
+			(
+				cd "$i" || exit 1
+				echo -e "\e[00;1;92m$(pwd)\e[00m"
+				ejecutar_up "${2:-"Actualizacion automatica firmada"}" "-S"
+			)
 		done
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
 		;;
 
 	schange)
-		gitlog_signed
+		generar_changelog "-S"
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
 		;;
 
 	schange-all)
 		for i in */; do
 			[ -d "$i" ] || continue
-			cd "$i" || continue
-			echo -e "\e[00;1;92m$(pwd)\e[00m"
-			gitlog_signed
-			cd ..
-		done
-		echo -e "\e[00;1;92mFinalizado...\e[00m"
-		;;
-
-	refresh-all)
-		for i in */; do
-			[ -d "$i" ] || continue
-			cd "$i" || continue
-			echo -e "\e[00;1;92m$(pwd)\e[00m"
-			gitrefresh
-			cd ..
+			(
+				cd "$i" || exit 1
+				echo -e "\e[00;1;92m$(pwd)\e[00m"
+				generar_changelog "-S"
+			)
 		done
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
 		;;
@@ -171,21 +130,56 @@ case "$1" in
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
 		;;
 
+	refresh-all)
+		for i in */; do
+			[ -d "$i" ] || continue
+			(
+				cd "$i" || exit 1
+				echo -e "\e[00;1;92m$(pwd)\e[00m"
+				gitrefresh
+			)
+		done
+		echo -e "\e[00;1;92mFinalizado...\e[00m"
+		;;
+
 	unlock)
-		find . -name "*.lock" -type f -delete
-		git rebase origin/master
+		desbloquear_rama
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
 		;;
 
 	unlock-all)
 		for i in */; do
 			[ -d "$i" ] || continue
-			cd "$i" || continue
-			echo -e "\e[00;1;92m$(pwd)\e[00m"
-			find . -name "*.lock" -type f -delete
-			cd ..
+			(
+				cd "$i" || exit 1
+				echo -e "\e[00;1;92m$(pwd)\e[00m"
+				desbloquear_rama
+			)
 		done
 		echo -e "\e[00;1;92mFinalizado...\e[00m"
+		;;
+
+	wt-add)
+		if [ -z "$2" ] || [ -z "$3" ]; then
+			echo -e "\e[00;31mUso: $(basename "$0") wt-add <ruta> <rama>\e[00m"
+			exit 1
+		fi
+		git worktree add "$2" "$3"
+		echo -e "\e[00;1;92mWorktree creado exitosamente en $2\e[00m"
+		;;
+
+	wt-list)
+		echo -e "\e[00;1;94mWorktrees actuales:\e[00m"
+		git worktree list
+		;;
+
+	wt-rm)
+		if [ -z "$2" ]; then
+			echo -e "\e[00;31mUso: $(basename "$0") wt-rm <ruta>\e[00m"
+			exit 1
+		fi
+		git worktree remove "$2"
+		echo -e "\e[00;1;92mWorktree eliminado exitosamente.\e[00m"
 		;;
 
 	instalar)
@@ -206,31 +200,43 @@ case "$1" in
 
 	reset-soft)
 		git reset --soft HEAD~1
+		echo -e "\e[00;1;92mRevisión retrocedida (Soft)\e[00m"
 		;;
 
 	reset-hard)
 		git reset --hard HEAD~1
+		echo -e "\e[00;1;92mRevisión retrocedida (Hard)\e[00m"
 		;;
 
 	*)
-		echo "uso: $(basename $0) opciones"
-		echo "sconfig	ID				configuracion de firma"
-		echo "sup					subida firmada"
-		echo "sup-all	<msj>				subida firmada para todos"
-		echo "schange					changelog firmado"
-		echo "schange-all				changelog firmado para todos"
-		echo "up					subida simple"
-		echo "up-all	<msj>				subida simple para todos"
-		echo "change					changelog simple"
-		echo "change-all				changelog simple para todos"
-		echo "refresh					refresca el repositorio"
-		echo "refresh-all				refresca todos los repositorios"
-		echo "reset-soft				retrocede una revision sin perder los cambios"
-		echo "reset-hard				retrocede una revision"
-		echo "unlock					desbloquea la rama"
-		echo "unlock-all				desbloquea todas las ramas"
-		echo "instalar					instala los programa necesarios"
-		echo "config	nombre apellido mi@correo.com	configura git"
+		echo -e "\e[00;1;94mUso: $(basename "$0") [opción] [argumentos]\e[00m\n"
+		echo "Operaciones básicas:"
+		echo "  up           [msj]                     Subida simple (mensaje opcional)"
+		echo "  up-all       [msj]                     Subida simple en todos los subdirectorios"
+		echo "  change                                 Crea un commit con el changelog"
+		echo "  change-all                             Crea changelog en todos los subdirectorios"
+		echo "  refresh                                Descarga cambios y actualiza la rama activa"
+		echo "  refresh-all                            Refresca todos los subdirectorios"
+		echo ""
+		echo "Operaciones firmadas (GPG):"
+		echo "  sconfig      ID                        Configura la llave GPG globalmente"
+		echo "  sup          [msj]                     Subida firmada (mensaje opcional)"
+		echo "  sup-all      [msj]                     Subida firmada en todos los subdirectorios"
+		echo "  schange                                Crea un commit firmado con el changelog"
+		echo "  schange-all                            Crea changelog firmado en todos los subdirectorios"
+		echo ""
+		echo "Gestión de Worktrees:"
+		echo "  wt-add       <ruta> <rama>             Crea un entorno de trabajo para una rama específica"
+		echo "  wt-list                                Lista todos los entornos de trabajo vinculados"
+		echo "  wt-rm        <ruta>                    Elimina un entorno de trabajo de forma segura"
+		echo ""
+		echo "Mantenimiento y utilidades:"
+		echo "  reset-soft                             Retrocede un commit conservando los archivos modificados"
+		echo "  reset-hard                             Retrocede un commit eliminando los archivos modificados"
+		echo "  unlock                                 Elimina archivos .lock atascados y hace pull"
+		echo "  unlock-all                             Desbloquea todos los subdirectorios"
+		echo "  config       Nombre Apellido Correo    Configura credenciales de Git globalmente"
+		echo "  instalar                               Instala dependencias necesarias (requiere root)"
 		;;
 esac
 exit 0
