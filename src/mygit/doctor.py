@@ -1,4 +1,4 @@
-"""Inicialización segura de configuración y diagnóstico de entorno (REQ-013)."""
+"""Secure config template initialization and environment doctor (REQ-013)."""
 
 from __future__ import annotations
 
@@ -14,12 +14,13 @@ from mygit.errors import ConfigError, ExitCode, MyGitError
 from mygit.git_runner import run_git
 from mygit.providers import ProviderClient, create_provider_client
 
-DEFAULT_CONFIG_TEMPLATE = """# Configuración declarativa de mygit v2 (permisos requeridos: 0600)
+DEFAULT_CONFIG_TEMPLATE = """# Declarative mygit v2 configuration (required permissions: 0600)
 [defaults]
-cache_dir = "~/.cache/mygit/mirrors"
 workers = 4
 git_timeout_sec = 300
 http_timeout_sec = 30
+# Optional persistent mirror cache directory (empty = isolated temp dir per run)
+# cache_dir = "~/.cache/mygit/mirrors"
 
 [safety]
 read_only = false
@@ -32,18 +33,18 @@ secret_path_globs = [".env", ".env.*", "*.pem", "*.key", "id_rsa", "id_ed25519"]
 type = "github"
 base_url = "https://api.github.com"
 git_host = "github.com"
-username = "tu_usuario"
+username = "your_username"
 token_env = "MYGIT_GITHUB_TOKEN"
 
 [providers.gitlab]
 type = "gitlab"
 base_url = "https://gitlab.com"
 git_host = "gitlab.com"
-namespace = "tu_usuario"
+namespace = "your_username"
 token_env = "MYGIT_GITLAB_TOKEN"
 
 [[mirrors]]
-name = "github-a-gitlab"
+name = "github-to-gitlab"
 source = "github"
 targets = ["gitlab"]
 include_private = true
@@ -66,12 +67,12 @@ ClientFactory = Callable[[ProviderConfig, int], ProviderClient]
 def init_config_file(
     path: Path | None = None, *, force: bool = False
 ) -> dict[str, Any]:
-    """Crea plantilla config.toml con permisos estrictos 0600 (REQ-013)."""
+    """Create config.toml template with strict 0600 permissions (REQ-013)."""
     target = (path or default_config_path()).expanduser()
     if target.exists() and not force:
         raise ConfigError(
-            f"El archivo de configuración ya existe: {target}",
-            hint="Pasa --force si deseas sobrescribirlo.",
+            f"Configuration file already exists: {target}",
+            hint="Pass --force to overwrite it.",
         )
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(target.parent, 0o700)
@@ -111,13 +112,13 @@ def _evaluate_ssh_output(
 
 
 def probe_ssh(provider: ProviderConfig, timeout_sec: int = 10) -> dict[str, Any]:
-    """Verifica conectividad SSH en modo BatchMode=yes sin interacción."""
+    """Check SSH connectivity in non-interactive BatchMode=yes."""
     ssh_bin = shutil.which("ssh")
     if not ssh_bin:
         return {
             "component": f"ssh:{provider.name}",
             "status": "FAIL",
-            "detail": "Ejecutable 'ssh' no encontrado en PATH.",
+            "detail": "Executable 'ssh' not found in PATH.",
         }
     cmd = [
         ssh_bin,
@@ -155,7 +156,7 @@ def _check_provider_api(
         return {
             "component": f"api:{provider.name}",
             "status": "SKIPPED",
-            "detail": "Proveedor generic-ssh sin API REST",
+            "detail": "generic-ssh provider has no REST API",
         }
     try:
         info = client.check_auth()
@@ -197,7 +198,7 @@ def _check_config_section(
             {
                 "component": "config",
                 "status": "SKIPPED",
-                "detail": f"No existe {target_cfg} (ejecuta 'mygit init')",
+                "detail": f"Missing {target_cfg} (run 'mygit init')",
             }
         ]
     try:
@@ -216,7 +217,7 @@ def run_doctor(
     client_factory: ClientFactory = create_provider_client,
     ssh_probe: Callable[[ProviderConfig], dict[str, Any]] = probe_ssh,
 ) -> dict[str, Any]:
-    """Ejecuta diagnóstico integral de git, config, SSH y APIs (REQ-013)."""
+    """Run environment diagnostics across git, config, SSH, and APIs (REQ-013)."""
     target_cfg = (config_path or default_config_path()).expanduser()
     checks = [
         _check_git(),

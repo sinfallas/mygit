@@ -1,12 +1,18 @@
-"""Snapshot compacto de contexto y autodescubrimiento para agentes IA (REQ-016)."""
+"""Compact repository context snapshot and capability discovery for AI agents (REQ-016)."""
 
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from mygit import SCHEMA_VERSION, __version__
+from mygit.ai_views import (
+    LogCompactOptions,
+    collect_diff_stat_totals,
+    collect_log_compact,
+)
 from mygit.config import AppConfig
 from mygit.errors import EXIT_CODE_DESCRIPTIONS, ConfigError
 from mygit.git_runner import GitRunOptions, is_git_repo, list_remotes, run_git
@@ -23,7 +29,9 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
             "--all-remotes",
             "--dry-run",
             "--allow-risky",
+            "--quiet-ok",
             "--json",
+            "--pretty",
         ],
     },
     {
@@ -35,23 +43,53 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
             "--all-remotes",
             "--dry-run",
             "--allow-risky",
+            "--quiet-ok",
             "--json",
+            "--pretty",
         ],
     },
     {
         "name": "sup",
         "mutates": True,
-        "flags": ["--tags", "--all-remotes", "--dry-run", "--allow-risky", "--json"],
+        "flags": [
+            "--tags",
+            "--all-remotes",
+            "--dry-run",
+            "--allow-risky",
+            "--quiet-ok",
+            "--json",
+            "--pretty",
+        ],
     },
     {
         "name": "sup-all",
         "mutates": True,
-        "flags": ["--tags", "--all-remotes", "--dry-run", "--allow-risky", "--json"],
+        "flags": [
+            "--tags",
+            "--all-remotes",
+            "--dry-run",
+            "--allow-risky",
+            "--quiet-ok",
+            "--json",
+            "--pretty",
+        ],
     },
-    {"name": "refresh", "mutates": True, "flags": ["--dry-run", "--json"]},
-    {"name": "refresh-all", "mutates": True, "flags": ["--dry-run", "--json"]},
-    {"name": "unlock", "mutates": True, "flags": ["--dry-run", "--json"]},
-    {"name": "unlock-all", "mutates": True, "flags": ["--dry-run", "--json"]},
+    {
+        "name": "refresh",
+        "mutates": True,
+        "flags": ["--dry-run", "--quiet-ok", "--json", "--pretty"],
+    },
+    {
+        "name": "refresh-all",
+        "mutates": True,
+        "flags": ["--dry-run", "--quiet-ok", "--json", "--pretty"],
+    },
+    {"name": "unlock", "mutates": True, "flags": ["--dry-run", "--json", "--pretty"]},
+    {
+        "name": "unlock-all",
+        "mutates": True,
+        "flags": ["--dry-run", "--json", "--pretty"],
+    },
     {
         "name": "push",
         "mutates": True,
@@ -61,25 +99,39 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
             "--tags",
             "--dry-run",
             "--retry-failed",
+            "--quiet-ok",
             "--json",
+            "--pretty",
         ],
     },
     {
         "name": "remotes sync",
         "mutates": True,
-        "flags": ["--providers", "--dry-run", "--force", "--json"],
+        "flags": ["--providers", "--dry-run", "--force", "--json", "--pretty"],
     },
-    {"name": "wt create", "mutates": True, "flags": ["--base", "--path", "--json"]},
-    {"name": "wt clean", "mutates": True, "flags": ["--merged", "--dry-run", "--json"]},
-    {"name": "wt list", "mutates": False, "flags": ["--json"]},
-    {"name": "wt rm", "mutates": True, "flags": ["--force", "--json"]},
-    {"name": "reset-soft", "mutates": True, "flags": ["--json"]},
-    {"name": "reset-hard", "mutates": True, "flags": ["--yes", "--json"]},
-    {"name": "config", "mutates": True, "flags": ["--json"]},
-    {"name": "sconfig", "mutates": True, "flags": ["--json"]},
-    {"name": "init", "mutates": True, "flags": ["--force", "--json"]},
-    {"name": "doctor", "mutates": False, "flags": ["--json"]},
-    {"name": "mirror status", "mutates": False, "flags": ["--repo", "--json"]},
+    {
+        "name": "wt create",
+        "mutates": True,
+        "flags": ["--base", "--path", "--json", "--pretty"],
+    },
+    {
+        "name": "wt clean",
+        "mutates": True,
+        "flags": ["--merged", "--dry-run", "--json", "--pretty"],
+    },
+    {"name": "wt list", "mutates": False, "flags": ["--json", "--pretty"]},
+    {"name": "wt rm", "mutates": True, "flags": ["--force", "--json", "--pretty"]},
+    {"name": "reset-soft", "mutates": True, "flags": ["--json", "--pretty"]},
+    {"name": "reset-hard", "mutates": True, "flags": ["--yes", "--json", "--pretty"]},
+    {"name": "config", "mutates": True, "flags": ["--local", "--json", "--pretty"]},
+    {"name": "sconfig", "mutates": True, "flags": ["--local", "--json", "--pretty"]},
+    {"name": "init", "mutates": True, "flags": ["--force", "--json", "--pretty"]},
+    {"name": "doctor", "mutates": False, "flags": ["--json", "--pretty"]},
+    {
+        "name": "mirror status",
+        "mutates": False,
+        "flags": ["--repo", "--json", "--pretty"],
+    },
     {
         "name": "mirror sync",
         "mutates": True,
@@ -89,12 +141,44 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
             "--prune",
             "--allow-protected",
             "--workers",
+            "--cache-dir",
+            "--quiet-ok",
             "--json",
+            "--pretty",
         ],
     },
-    {"name": "context", "mutates": False, "flags": ["--json"]},
-    {"name": "capabilities", "mutates": False, "flags": ["--json"]},
+    {
+        "name": "context",
+        "mutates": False,
+        "flags": ["--recent", "--with-diff-stat", "--json", "--pretty"],
+    },
+    {
+        "name": "diff-summary",
+        "mutates": False,
+        "flags": [
+            "--base",
+            "--staged",
+            "--max-bytes",
+            "--include-lockfiles",
+            "--json",
+            "--pretty",
+        ],
+    },
+    {
+        "name": "log-compact",
+        "mutates": False,
+        "flags": ["-n", "--since", "--max-bytes", "--json", "--pretty"],
+    },
+    {"name": "capabilities", "mutates": False, "flags": ["--json", "--pretty"]},
 )
+
+
+@dataclass(frozen=True)
+class ContextOptions:
+    """Optional enrichments for mygit context (REQ-016)."""
+
+    recent: int = 0
+    with_diff_stat: bool = False
 
 
 def _extract_bracket_metric(bracket: str, prefix: str) -> int:
@@ -171,23 +255,42 @@ def _head_info(repo: Path) -> tuple[str, str]:
 def _trim_to_budget(
     payload: dict[str, Any], limit: int = MAX_CONTEXT_BYTES
 ) -> dict[str, Any]:
-    encoded = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode(
+        "utf-8"
+    )
     if len(encoded) <= limit:
         return payload
     trimmed = dict(payload)
     trimmed["worktrees"] = trimmed.get("worktrees", [])[:5]
     trimmed["git_locks"] = trimmed.get("git_locks", [])[:5]
     trimmed["remotes"] = dict(list(trimmed.get("remotes", {}).items())[:5])
+    if "recent" in trimmed:
+        trimmed["recent"] = trimmed["recent"][:3]
     trimmed["truncated"] = True
     return trimmed
 
 
-def collect_repo_context(repo: Path) -> dict[str, Any]:
-    """Recopila un snapshot compacto <= 4096 bytes del repositorio (REQ-016)."""
+def _enrich_context(
+    repo: Path, payload: dict[str, Any], opts: ContextOptions
+) -> dict[str, Any]:
+    if opts.recent > 0:
+        log_data = collect_log_compact(
+            repo, LogCompactOptions(limit=opts.recent, max_bytes=1024)
+        )
+        payload["recent"] = log_data["commits"]
+    if opts.with_diff_stat:
+        payload["diff_stat"] = collect_diff_stat_totals(repo)
+    return payload
+
+
+def collect_repo_context(
+    repo: Path, options: ContextOptions | None = None
+) -> dict[str, Any]:
+    """Collect compact <= 4096 byte repository snapshot (REQ-016)."""
     if not is_git_repo(repo):
         raise ConfigError(
-            f"El directorio no es un repositorio Git válido: {repo}",
-            hint="Ejecuta el comando dentro de un repositorio Git.",
+            f"Directory is not a valid Git repository: {repo}",
+            hint="Run this command inside a Git repository.",
         )
     status_res = run_git(["status", "-b", "--porcelain=v1"], GitRunOptions(cwd=repo))
     lines = status_res.stdout.splitlines()
@@ -209,11 +312,13 @@ def collect_repo_context(repo: Path) -> dict[str, Any]:
         "git_locks": _find_git_locks(repo),
         "truncated": False,
     }
+    if options is not None:
+        _enrich_context(repo, payload, options)
     return _trim_to_budget(payload)
 
 
 def collect_capabilities(config: AppConfig) -> dict[str, Any]:
-    """Expone capacidades, comandos, exit codes y política safety (REQ-016)."""
+    """Expose version, commands, exit codes, and active safety policy (REQ-016)."""
     return {
         "version": __version__,
         "schema_version": SCHEMA_VERSION,

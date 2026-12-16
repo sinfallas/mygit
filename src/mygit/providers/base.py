@@ -1,4 +1,4 @@
-"""Interfaz base de proveedores y cliente HTTP seguro stdlib (REQ-002, REQ-008)."""
+"""Base provider contract and stdlib HTTP(S) JSON client (REQ-002, REQ-008)."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from mygit.errors import AuthNetworkError, redact_secrets
 
 @dataclass(frozen=True)
 class RepoInfo:
-    """Metadatos normalizados de un repositorio remoto."""
+    """Normalized remote repository metadata."""
 
     name: str
     full_path: str
@@ -33,7 +33,7 @@ class RepoInfo:
 
 @dataclass(frozen=True)
 class HttpResponse:
-    """Respuesta HTTP normalizada."""
+    """Normalized HTTP response."""
 
     status: int
     headers: dict[str, str]
@@ -41,7 +41,7 @@ class HttpResponse:
 
 
 class ProviderClient(ABC):
-    """Contrato común para conectores de proveedores Git."""
+    """Common interface for Git forge connectors."""
 
     def __init__(self, config: ProviderConfig, timeout_sec: int = 30) -> None:
         self.config = config
@@ -49,26 +49,40 @@ class ProviderClient(ABC):
 
     @property
     def supports_api(self) -> bool:
-        """Indica si el proveedor soporta operaciones REST API."""
+        """Return True if the provider exposes a REST API."""
         return True
 
     @abstractmethod
     def check_auth(self) -> dict[str, Any]:
-        """Verifica conectividad y autenticación API."""
+        """Verify API connectivity and authentication."""
 
     @abstractmethod
     def list_repos(self) -> list[RepoInfo]:
-        """Lista repositorios accesibles en el namespace del proveedor."""
+        """List repositories accessible under the configured namespace."""
 
     @abstractmethod
     def get_repo(self, name: str) -> RepoInfo | None:
-        """Obtiene un repositorio por nombre o None si no existe."""
+        """Return repository metadata or None if not found."""
 
     @abstractmethod
     def create_repo(
         self, name: str, *, private: bool, description: str = ""
     ) -> RepoInfo:
-        """Crea un repositorio en el destino respetando visibilidad."""
+        """Create a target repository preserving visibility."""
+
+
+@dataclass(frozen=True)
+class HttpRequestSpec:
+    """HTTP(S) request specification for REST connectors."""
+
+    method: str
+    url: str
+    headers: Mapping[str, str]
+    payload: Mapping[str, Any] | None = None
+    timeout_sec: int = 30
+    verify_tls: bool = True
+    allow_insecure_http: bool = False
+    secrets: tuple[str, ...] = ()
 
 
 def _make_connection(
@@ -87,25 +101,11 @@ def _make_connection(
     return http.client.HTTPConnection(host, port=parsed.port, timeout=spec.timeout_sec)
 
 
-@dataclass(frozen=True)
-class HttpRequestSpec:
-    """Especificación de petición HTTP(S) para conectores REST."""
-
-    method: str
-    url: str
-    headers: Mapping[str, str]
-    payload: Mapping[str, Any] | None = None
-    timeout_sec: int = 30
-    verify_tls: bool = True
-    allow_insecure_http: bool = False
-    secrets: tuple[str, ...] = ()
-
-
 def _validate_request_url(spec: HttpRequestSpec) -> SplitResult:
     parsed = urlsplit(spec.url)
     allowed = ("https", "http") if spec.allow_insecure_http else ("https",)
     if parsed.scheme not in allowed or not parsed.hostname:
-        raise AuthNetworkError(f"URL de API no permitida o inválida: {spec.url}")
+        raise AuthNetworkError(f"Disallowed or invalid API URL: {spec.url}")
     return parsed
 
 
@@ -126,7 +126,7 @@ def _read_http_response(resp: http.client.HTTPResponse) -> HttpResponse:
 
 
 def http_json_request(spec: HttpRequestSpec) -> HttpResponse:
-    """Ejecuta una petición HTTP/HTTPS con http.client (sin file://, REQ-002, REQ-008)."""
+    """Execute an HTTP(S) request via http.client without file:// exposure (REQ-002, REQ-008)."""
     parsed = _validate_request_url(spec)
     base_path = parsed.path if parsed.path else "/"
     path = f"{base_path}?{parsed.query}" if parsed.query else base_path
@@ -137,7 +137,7 @@ def http_json_request(spec: HttpRequestSpec) -> HttpResponse:
         return _read_http_response(conn.getresponse())
     except (OSError, http.client.HTTPException) as exc:
         safe_msg = redact_secrets(str(exc), spec.secrets)
-        raise AuthNetworkError(f"Error de red consultando API: {safe_msg}") from exc
+        raise AuthNetworkError(f"Network error calling API: {safe_msg}") from exc
     finally:
         conn.close()
 
@@ -149,11 +149,11 @@ def ensure_http_ok(
     secrets: Sequence[str] = (),
     ok_statuses: tuple[int, ...] = (200,),
 ) -> Any:
-    """Valida código HTTP y parsea JSON redactando secretos (REQ-008)."""
+    """Validate HTTP status code and decode JSON with secret redaction (REQ-008)."""
     if response.status not in ok_statuses:
         snippet = redact_secrets(response.body[:200].strip(), secrets)
         raise AuthNetworkError(
-            f"API '{provider_name}' respondió HTTP {response.status}: {snippet}"
+            f"Provider '{provider_name}' returned HTTP {response.status}: {snippet}"
         )
     if not response.body.strip():
         return {}
@@ -161,7 +161,7 @@ def ensure_http_ok(
         return json.loads(response.body)
     except json.JSONDecodeError as exc:
         raise AuthNetworkError(
-            f"API '{provider_name}' devolvió JSON inválido."
+            f"Provider '{provider_name}' returned invalid JSON."
         ) from exc
 
 
@@ -187,7 +187,7 @@ def _repo_allowed_by_globs(repo: RepoInfo, pipeline: MirrorPipelineConfig) -> bo
 def filter_repos(
     repos: Sequence[RepoInfo], pipeline: MirrorPipelineConfig
 ) -> list[RepoInfo]:
-    """Aplica filtros declarativos de un pipeline sobre el catálogo (REQ-008)."""
+    """Apply declarative pipeline filters to repository catalog (REQ-008)."""
     return [
         repo
         for repo in repos

@@ -1,4 +1,4 @@
-"""Wrapper seguro sobre Git con timeouts y soporte no-TTY (REQ-002, REQ-011, REQ-015)."""
+"""Safe Git subprocess runner with timeouts and non-TTY fail-fast (REQ-002, REQ-015)."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ _AUTH_ERROR_TOKENS = (
 
 @dataclass(frozen=True)
 class GitRunOptions:
-    """Opciones de ejecución para comandos Git."""
+    """Execution options for Git commands."""
 
     cwd: Path | None = None
     timeout_sec: int = 300
@@ -42,7 +42,7 @@ class GitRunOptions:
 
 @dataclass(frozen=True)
 class GitResult:
-    """Resultado estructurado de una invocación a Git."""
+    """Structured result of a Git invocation."""
 
     returncode: int
     stdout: str
@@ -51,7 +51,7 @@ class GitResult:
 
 
 def is_interactive() -> bool:
-    """Indica si stdin es una terminal interactiva (REQ-015)."""
+    """Return True if stdin is attached to an interactive TTY (REQ-015)."""
     try:
         return bool(sys.stdin.isatty())
     except ValueError:
@@ -67,7 +67,7 @@ def _apply_non_tty_env(env: dict[str, str]) -> None:
 
 
 def build_git_env(options: GitRunOptions) -> dict[str, str]:
-    """Construye el entorno de proceso para Git (no-TTY fail-fast, REQ-015)."""
+    """Build process environment for Git (non-TTY fail-fast, REQ-015)."""
     env = dict(os.environ)
     env.setdefault("LC_ALL", "C")
     non_tty = (
@@ -86,15 +86,15 @@ def _resolve_binary(name: str) -> str:
     binary = shutil.which(name)
     if not binary:
         raise MyGitError(
-            f"No se encontró el ejecutable requerido '{name}' en PATH.",
+            f"Required executable '{name}' was not found in PATH.",
             code=ExitCode.GENERIC_ERROR,
-            hint=f"Instala '{name}' y asegúrate de que esté disponible en PATH.",
+            hint=f"Install '{name}' and ensure it is available in PATH.",
         )
     return binary
 
 
 def run_git(args: Sequence[str], options: GitRunOptions | None = None) -> GitResult:
-    """Ejecuta un subcomando Git con argumentos en lista y redacta secretos en errores."""
+    """Execute a Git subcommand using argument lists and redact secrets on stderr."""
     opts = options or GitRunOptions()
     git_bin = _resolve_binary("git")
     cmd = [git_bin, *args]
@@ -111,9 +111,10 @@ def run_git(args: Sequence[str], options: GitRunOptions | None = None) -> GitRes
             check=False,
         )
     except subprocess.TimeoutExpired as exc:
+        subcmd = args[0] if args else ""
         raise AuthNetworkError(
-            f"Tiempo agotado ({opts.timeout_sec}s) ejecutando git {args[0] if args else ''}.",
-            hint="Verifica conectividad o incrementa defaults.git_timeout_sec.",
+            f"Timed out ({opts.timeout_sec}s) running git {subcmd}.",
+            hint="Check network connectivity or increase defaults.git_timeout_sec.",
         ) from exc
     elapsed_ms = int((time.monotonic() - started) * 1000)
     return GitResult(
@@ -125,7 +126,7 @@ def run_git(args: Sequence[str], options: GitRunOptions | None = None) -> GitRes
 
 
 def classify_git_error(stderr: str) -> ExitCode:
-    """Clasifica un error de Git como fallo de red/auth o error genérico."""
+    """Classify Git failure stderr as auth/network vs generic error."""
     lower = stderr.lower()
     if any(token in lower for token in _AUTH_ERROR_TOKENS):
         return ExitCode.AUTH_OR_NETWORK
@@ -135,30 +136,29 @@ def classify_git_error(stderr: str) -> ExitCode:
 def run_git_checked(
     args: Sequence[str], options: GitRunOptions | None = None
 ) -> GitResult:
-    """Ejecuta Git y lanza MyGitError tipado si el código de salida es != 0."""
+    """Execute Git and raise typed MyGitError when exit status is non-zero."""
     result = run_git(args, options)
     if result.returncode != 0:
-        detail = result.stderr.strip() or result.stdout.strip() or "error desconocido"
+        detail = result.stderr.strip() or result.stdout.strip() or "unknown error"
         raise MyGitError(
-            f"git {' '.join(args[:2])} falló: {detail}",
+            f"git {' '.join(args[:2])} failed: {detail}",
             code=classify_git_error(detail),
         )
     return result
 
 
 def is_git_repo(path: Path) -> bool:
-    """Verifica si una carpeta contiene un repositorio Git válido (REQ-004)."""
+    """Return True if directory is a valid Git working tree (REQ-004)."""
     if not path.is_dir():
         return False
-    git_marker = path / ".git"
-    if not git_marker.exists():
+    if not (path / ".git").exists():
         return False
     res = run_git(["rev-parse", "--is-inside-work-tree"], GitRunOptions(cwd=path))
     return res.returncode == 0 and res.stdout.strip() == "true"
 
 
 def list_remotes(repo: Path) -> dict[str, str]:
-    """Devuelve un mapa {nombre_remoto: push_url} del repositorio local."""
+    """Return {remote_name: push_url} for the local repository."""
     res = run_git_checked(["remote", "-v"], GitRunOptions(cwd=repo))
     remotes: dict[str, str] = {}
     for line in res.stdout.splitlines():
@@ -169,7 +169,7 @@ def list_remotes(repo: Path) -> dict[str, str]:
 
 
 def parse_ls_remote_refs(output: str) -> dict[str, str]:
-    """Extrae refs portables (heads y tags) ignorando refs internos y peeled ^{}."""
+    """Parse portable refs (heads/tags) excluding internal refs and peeled ^{}."""
     refs: dict[str, str] = {}
     for line in output.splitlines():
         parts = line.strip().split()
@@ -184,7 +184,7 @@ def parse_ls_remote_refs(output: str) -> dict[str, str]:
 
 
 def ls_remote_refs(url: str, timeout_sec: int = 60) -> dict[str, str]:
-    """Consulta refs/heads/* y refs/tags/* de una URL remota vía git ls-remote."""
+    """Query refs/heads/* and refs/tags/* from a remote URL via git ls-remote."""
     res = run_git_checked(
         ["ls-remote", "--heads", "--tags", url],
         GitRunOptions(timeout_sec=timeout_sec),

@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "tier": "standard",
   "tierConfirmedByUser": true,
-  "lang": "es",
+  "lang": "en",
   "stacks": ["python"],
   "governanceDocs": {
     "CHANGELOG.md": "enabled",

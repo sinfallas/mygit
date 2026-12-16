@@ -1,4 +1,4 @@
-"""Pruebas unitarias del núcleo: config, errores, locking, git, safety, reporting y context."""
+"""Unit tests for core modules: config, errors, git_runner, safety, reporting, context."""
 
 from __future__ import annotations
 
@@ -20,13 +20,17 @@ from mygit.config import (
     load_config,
     resolve_token,
 )
-from mygit.context import MAX_CONTEXT_BYTES, collect_capabilities, collect_repo_context
+from mygit.context import (
+    MAX_CONTEXT_BYTES,
+    ContextOptions,
+    collect_capabilities,
+    collect_repo_context,
+)
 from mygit.errors import (
     AuthNetworkError,
     ConfigError,
     ExitCode,
     GuardrailError,
-    LockError,
     MyGitError,
     redact_secrets,
 )
@@ -41,9 +45,10 @@ from mygit.git_runner import (
     run_git,
     run_git_checked,
 )
-from mygit.locking import acquire_lock, resolve_lock_dir
 from mygit.reporting import (
     CommandOutcome,
+    EmitOptions,
+    apply_quiet_ok,
     emit_outcome,
     format_json_envelope,
     outcome_from_error,
@@ -60,7 +65,6 @@ from mygit.safety import (
 
 VALID_TOML = """
 [defaults]
-cache_dir = "~/tmp-cache"
 workers = 2
 git_timeout_sec = 200
 http_timeout_sec = 20
@@ -98,10 +102,11 @@ prune = false
 
 
 def test_req_001_loads_valid_agnostic_config(tmp_path: Path) -> None:
-    """REQ-001: Carga proveedores arbitrarios (self-hosted -> cloud) con permisos 0600."""
+    """REQ-001: Loads arbitrary self-hosted -> cloud provider config with 0600 perms."""
     cfg_file = write_secure_config(tmp_path / "config.toml", VALID_TOML)
     cfg = load_config(cfg_file)
     assert cfg.defaults.workers == 2
+    assert cfg.defaults.resolved_cache_dir() is None
     assert cfg.providers["gitlab_home"].ssh_port == 2222
     assert cfg.mirrors[0].source == "gitlab_home"
     assert cfg.mirrors[0].targets == ("github",)
@@ -116,7 +121,7 @@ def test_req_001_loads_valid_agnostic_config(tmp_path: Path) -> None:
 
 
 def test_req_001_rejects_insecure_permissions_and_bad_toml(tmp_path: Path) -> None:
-    """REQ-001: Rechaza config con permisos accesibles a grupo/otros o sintaxis inválida."""
+    """REQ-001: Rejects group/world-readable config or invalid TOML with exit code 2."""
     cfg_file = tmp_path / "config.toml"
     cfg_file.write_text(VALID_TOML, encoding="utf-8")
     os.chmod(cfg_file, 0o644)
@@ -155,7 +160,7 @@ def test_req_001_rejects_insecure_permissions_and_bad_toml(tmp_path: Path) -> No
     ],
 )
 def test_req_001_validation_errors(tmp_path: Path, toml_body: str) -> None:
-    """REQ-001: Valida errores estructurales de proveedores y pipelines."""
+    """REQ-001: Validates structural errors across providers and mirror pipelines."""
     cfg_file = write_secure_config(tmp_path / "invalid.toml", toml_body)
     with pytest.raises(ConfigError):
         load_config(cfg_file)
@@ -164,7 +169,7 @@ def test_req_001_validation_errors(tmp_path: Path, toml_body: str) -> None:
 def test_req_001_default_config_path_env(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """REQ-001: Respeta MYGIT_CONFIG y XDG_CONFIG_HOME."""
+    """REQ-001: Honors MYGIT_CONFIG and XDG_CONFIG_HOME overrides."""
     custom = tmp_path / "custom.toml"
     monkeypatch.setenv("MYGIT_CONFIG", str(custom))
     assert default_config_path() == custom
@@ -176,7 +181,7 @@ def test_req_001_default_config_path_env(
 def test_req_002_token_resolution_and_secret_redaction(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """REQ-002: Lee token desde env var, falla con código 4 sin exponer secretos."""
+    """REQ-002: Reads token from env var, fails with code 4 without leaking secrets."""
     prov = ProviderConfig(
         name="github",
         provider_type="github",
@@ -214,30 +219,10 @@ def test_req_002_token_resolution_and_secret_redaction(
     assert "***REDACTED***" in redacted
 
 
-def test_req_003_flock_blocks_concurrent_instance(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """REQ-003: Adquiere flock no bloqueante y rechaza instancias solapadas con código 3."""
-    lock_dir = tmp_path / "locks"
-    with acquire_lock("repo-a", lock_dir=lock_dir) as lock_path:
-        assert lock_path.is_file()
-        assert (lock_dir.stat().st_mode & 0o777) == 0o700
-        with pytest.raises(LockError) as exc_info:
-            with acquire_lock("repo-a", lock_dir=lock_dir):
-                pass
-        assert exc_info.value.code == ExitCode.LOCKED
-    # Tras liberar, permite re-adquirir
-    with acquire_lock("repo-a", lock_dir=lock_dir):
-        pass
-
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
-    assert resolve_lock_dir() == tmp_path / "mygit"
-
-
 def test_req_015_git_runner_non_tty_refs_and_errors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-011, REQ-015: Entorno no-TTY fail-fast, filtro de refspecs y manejo de errores."""
+    """REQ-011, REQ-015: Non-TTY fail-fast env, refspec filtering, and error mapping."""
     monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
     env = build_git_env(GitRunOptions(non_interactive=True, env_extra={"X_TEST": "1"}))
     assert env["GIT_TERMINAL_PROMPT"] == "0"
@@ -286,7 +271,7 @@ def test_req_015_git_runner_non_tty_refs_and_errors(
 
 
 def test_req_017_safety_guardrails_and_confirmation(tmp_path: Path) -> None:
-    """REQ-015, REQ-017: Bloquea read_only, sin TTY, ramas protegidas, secretos y archivos grandes."""
+    """REQ-015, REQ-017: Blocks read_only, non-TTY without --yes, protected branches, and risky files."""
     ro_safety = SafetyConfig(read_only=True)
     with pytest.raises(GuardrailError) as exc_ro:
         ensure_writable(ro_safety, "push")
@@ -294,14 +279,14 @@ def test_req_017_safety_guardrails_and_confirmation(tmp_path: Path) -> None:
 
     ensure_confirmed("ok?", yes=True, interactive=False)
     with pytest.raises(GuardrailError) as exc_tty:
-        ensure_confirmed("confirmar?", yes=False, interactive=False)
+        ensure_confirmed("confirm?", yes=False, interactive=False)
     assert exc_tty.value.code == ExitCode.GUARDRAIL_BLOCKED
 
-    with patch("builtins.input", return_value="s"):
-        ensure_confirmed("confirmar?", yes=False, interactive=True)
+    with patch("builtins.input", return_value="y"):
+        ensure_confirmed("confirm?", yes=False, interactive=True)
     with patch("builtins.input", return_value="n"):
         with pytest.raises(GuardrailError):
-            ensure_confirmed("confirmar?", yes=False, interactive=True)
+            ensure_confirmed("confirm?", yes=False, interactive=True)
 
     safety = SafetyConfig(max_file_size_mb=1)
     ensure_branch_not_protected("feature/x", safety, allow_protected=False)
@@ -318,7 +303,7 @@ def test_req_017_safety_guardrails_and_confirmation(tmp_path: Path) -> None:
     findings = scan_working_tree(repo, safety)
     reasons = {(f.path, f.reason) for f in findings}
     assert (".env", "secret_path_glob") in reasons
-    assert ("leak.txt", "secret_pattern:token_github") in reasons
+    assert ("leak.txt", "secret_pattern:github_token") in reasons
     assert ("huge.bin", "exceeds_max_file_size_mb(1)") in reasons
 
     with pytest.raises(GuardrailError) as exc_pre:
@@ -327,71 +312,80 @@ def test_req_017_safety_guardrails_and_confirmation(tmp_path: Path) -> None:
     enforce_pre_commit_safety(repo, safety, allow_risky=True)
 
 
-def test_req_014_req_015_reporting_json_and_no_color(
+def test_req_014_req_015_req_019_reporting_minified_json_and_quiet_ok(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """REQ-014, REQ-015: Respeta NO_COLOR y produce envelope JSON estable."""
+    """REQ-014, REQ-015, REQ-019: Minified JSON >= 25% smaller than pretty, NO_COLOR, and --quiet-ok."""
     monkeypatch.setenv("NO_COLOR", "1")
     out = io.StringIO()
     err = io.StringIO()
     assert use_color(out) is False
-    assert style("hola", "ok", color=False) == "hola"
-    assert "\033[" in style("hola", "ok", color=True)
+    assert style("hello", "ok", color=False) == "hello"
+    assert "\033[" in style("hello", "ok", color=True)
 
     outcome = CommandOutcome(
         command="doctor",
         exit_code=ExitCode.OK,
-        data={"checks": []},
+        data={"checks": [{"component": "git", "status": "PASS", "detail": "ok"}]},
         human_lines=["ok"],
-        hints=["listo"],
     )
-    raw_json = format_json_envelope(outcome)
-    parsed = json.loads(raw_json)
-    assert parsed["schema_version"] == "1.0"
-    assert parsed["ok"] is True
-    assert parsed["exit_code"] == 0
+    minified = format_json_envelope(outcome, pretty=False)
+    pretty = format_json_envelope(outcome, pretty=True)
+    assert "\n" not in minified
+    assert len(minified) <= int(len(pretty) * 0.75)
+    parsed_min = json.loads(minified)
+    assert "errors" not in parsed_min
+    assert "hints" not in parsed_min
+    assert "errors" in json.loads(pretty)
 
-    assert emit_outcome(outcome, as_json=True, out=out, err_out=err) == 0
+    assert emit_outcome(outcome, EmitOptions(as_json=True, out=out, err_out=err)) == 0
     assert json.loads(out.getvalue())["command"] == "doctor"
+
+    # Pass-Quiet / Fail-Verbose
+    quiet = apply_quiet_ok(outcome, {"ok_count": 1}, "doctor: OK")
+    assert quiet.data == {"ok_count": 1}
 
     fake_err_tok = "ghp" + "_" + "1234567890abcdefghij"
     err_outcome = outcome_from_error(
-        "push", AuthNetworkError(f"fallo {fake_err_tok}", hint="revisa token")
+        "push", AuthNetworkError(f"failed {fake_err_tok}", hint="check token")
     )
+    assert apply_quiet_ok(err_outcome, {"ok_count": 0}, "noop") is err_outcome
     out2, err2 = io.StringIO(), io.StringIO()
-    assert emit_outcome(err_outcome, as_json=False, out=out2, err_out=err2) == 4
+    assert emit_outcome(err_outcome, EmitOptions(out=out2, err_out=err2)) == 4
     assert fake_err_tok not in err2.getvalue()
-    assert "Sugerencia:" in out2.getvalue()
+    assert "Hint:" in out2.getvalue()
 
 
-def test_req_016_context_compact_and_capabilities(tmp_path: Path) -> None:
-    """REQ-016: Snapshot compacto <= 4096 bytes y autodescubrimiento capabilities."""
+def test_req_016_context_enriched_compact_and_capabilities(tmp_path: Path) -> None:
+    """REQ-016: Compact <= 4096B snapshot with --recent and --with-diff-stat, plus capabilities."""
     bare = init_bare_repo(tmp_path / "origin.git")
     repo = init_local_repo(tmp_path / "repo", origin=bare)
+    (repo / "README.md").write_text("# demo updated\nline2\n", encoding="utf-8")
     (repo / "new.txt").write_text("hi\n", encoding="utf-8")
     (repo / ".git" / "index.lock").write_text("", encoding="utf-8")
 
-    ctx = collect_repo_context(repo)
-    encoded = json.dumps(ctx, ensure_ascii=False).encode("utf-8")
+    ctx = collect_repo_context(repo, ContextOptions(recent=3, with_diff_stat=True))
+    encoded = json.dumps(ctx, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     assert len(encoded) <= MAX_CONTEXT_BYTES
     assert ctx["branch"] == "main"
     assert ctx["dirty"] is True
     assert ctx["counts"]["untracked"] == 1
     assert ".git/index.lock" in ctx["git_locks"]
+    assert len(ctx["recent"]) == 1
+    assert ctx["diff_stat"]["files"] == 1
 
-    # Verifica rechazo en carpeta no-git
     with pytest.raises(ConfigError):
         collect_repo_context(tmp_path / "not-a-repo")
 
     cfg = load_config(tmp_path / "none.toml", require_exists=False)
     caps = collect_capabilities(cfg)
     assert caps["version"] == "2.0.0"
-    assert "exit_codes" in caps
-    assert any(c["name"] == "mirror sync" for c in caps["commands"])
+    assert 3 not in caps["exit_codes"]
+    names = {c["name"] for c in caps["commands"]}
+    assert {"mirror sync", "diff-summary", "log-compact"} <= names
 
-    # Verifica ahead/behind con commit local sin empujar
     (repo / ".git" / "index.lock").unlink()
-    git(repo, "add", "new.txt")
+    git(repo, "add", "new.txt", "README.md")
     git(repo, "commit", "-m", "ahead commit")
     ctx2 = collect_repo_context(repo)
     assert ctx2["ahead"] == 1

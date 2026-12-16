@@ -1,4 +1,4 @@
-"""Auditoría de desfase de solo lectura entre origen y destinos (REQ-009)."""
+"""Read-only drift audit between mirror source and targets (REQ-009)."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ RefsFetcher = Callable[[str, int], dict[str, str]]
 
 @dataclass(frozen=True)
 class MirrorStatusOptions:
-    """Opciones de auditoría de solo lectura (REQ-009)."""
+    """Options for read-only mirror drift audit (REQ-009)."""
 
     pipeline_name: str | None = None
     repo_filter: str | None = None
@@ -31,18 +31,18 @@ class MirrorStatusOptions:
 def select_pipelines(
     config: AppConfig, pipeline_name: str | None
 ) -> list[MirrorPipelineConfig]:
-    """Selecciona uno o todos los pipelines definidos en config.toml."""
+    """Select one or all configured mirror pipelines."""
     if not config.mirrors:
         raise ConfigError(
-            "No hay pipelines [[mirrors]] definidos en config.toml.",
-            hint="Define al menos un bloque [[mirrors]] o ejecuta 'mygit init'.",
+            "No [[mirrors]] pipelines defined in config.toml.",
+            hint="Define at least one [[mirrors]] block or run 'mygit init'.",
         )
     if not pipeline_name:
         return list(config.mirrors)
     by_name = {pipe.name: pipe for pipe in config.mirrors}
     selected = by_name.get(pipeline_name)
     if selected is None:
-        raise ConfigError(f"Pipeline de mirror no encontrado: '{pipeline_name}'.")
+        raise ConfigError(f"Mirror pipeline not found: '{pipeline_name}'.")
     return [selected]
 
 
@@ -51,7 +51,7 @@ def discover_source_repos(
     pipeline: MirrorPipelineConfig,
     repo_filter: str | None,
 ) -> list[RepoInfo]:
-    """Obtiene y filtra repositorios del proveedor origen."""
+    """List and filter repositories from the source provider."""
     filtered = filter_repos(source_client.list_repos(), pipeline)
     if not repo_filter:
         return filtered
@@ -184,7 +184,7 @@ def mirror_status(
     client_factory: ClientFactory = create_provider_client,
     refs_fetcher: RefsFetcher = ls_remote_refs,
 ) -> dict[str, Any]:
-    """Ejecuta auditoría de solo lectura entre origen y destinos (REQ-009)."""
+    """Run read-only drift audit between source and targets (REQ-009)."""
     pipelines = select_pipelines(config, options.pipeline_name)
     reports = [
         _audit_pipeline(config, pipe, options, (client_factory, refs_fetcher))

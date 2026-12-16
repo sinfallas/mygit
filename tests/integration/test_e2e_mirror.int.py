@@ -1,4 +1,4 @@
-"""Prueba de integración E2E: mirroring self-hosted GitLab -> GitHub con HTTP y bare Git reales."""
+"""E2E integration test: self-hosted GitLab -> GitHub mirroring with real bare Git + local HTTP."""
 
 from __future__ import annotations
 
@@ -92,7 +92,7 @@ def test_e2e_selfhosted_gitlab_to_github_mirror(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """REQ-008, REQ-009, REQ-010, REQ-011, REQ-015: Flujo completo CLI mirror status -> sync -> status."""
+    """REQ-008..REQ-011, REQ-015, REQ-019: Full CLI flow mirror status -> sync --quiet-ok -> status."""
     src_bare = init_bare_repo(tmp_path / "gl-origin-demo.git")
     work = init_local_repo(tmp_path / "work", origin=src_bare)
     git(work, "tag", "v2.0.0")
@@ -109,7 +109,7 @@ def test_e2e_selfhosted_gitlab_to_github_mirror(
             "path_with_namespace": "sinfallas/demo",
             "ssh_url_to_repo": str(src_bare),
             "visibility": "private",
-            "description": "Repo de integración",
+            "description": "Integration test repository",
             "empty_repo": False,
         }
     ]
@@ -121,7 +121,6 @@ def test_e2e_selfhosted_gitlab_to_github_mirror(
             tmp_path / "e2e.toml",
             f"""
 [defaults]
-cache_dir = "{tmp_path / "mirror-cache"}"
 workers = 1
 
 [providers.gl_selfhosted]
@@ -161,12 +160,23 @@ prune = false
         )
 
         assert (
-            run_cli(["mirror", "sync", "gl-to-gh", "--config", str(cfg_file), "--json"])
+            run_cli(
+                [
+                    "mirror",
+                    "sync",
+                    "gl-to-gh",
+                    "--config",
+                    str(cfg_file),
+                    "--quiet-ok",
+                    "--json",
+                ]
+            )
             == 0
         )
         sy = json.loads(capsys.readouterr().out)
         assert sy["data"]["summary"]["created"] == 1
         assert sy["data"]["summary"]["synced"] == 1
+        assert "results" not in sy["data"]
 
         dst_refs = git(gh_bare_dir / "demo.git", "show-ref")
         assert "refs/heads/main" in dst_refs

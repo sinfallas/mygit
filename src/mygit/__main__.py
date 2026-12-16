@@ -1,4 +1,4 @@
-"""Soporte para ejecución vía `python3 -m mygit`."""
+"""Support for invoking the CLI via `python3 -m mygit`."""
 
 from __future__ import annotations
 

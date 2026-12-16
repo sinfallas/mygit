@@ -1,4 +1,4 @@
-"""Conector REST v4 para GitLab.com y GitLab self-hosted (REQ-008, REQ-010)."""
+"""GitLab.com and self-hosted GitLab REST v4 connector (REQ-008, REQ-010)."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def _normalize_gitlab_api(base_url: str) -> str:
 
 
 class GitLabProvider(ProviderClient):
-    """Cliente REST v4 compatible con GitLab.com y servidores autohosteados."""
+    """GitLab REST v4 client compatible with GitLab.com and self-hosted instances."""
 
     def __init__(self, config: ProviderConfig, timeout_sec: int = 30) -> None:
         super().__init__(config, timeout_sec)
@@ -73,7 +73,7 @@ class GitLabProvider(ProviderClient):
         )
 
     def check_auth(self) -> dict[str, Any]:
-        """Verifica token consultando GET /user."""
+        """Verify token by querying GET /user."""
         resp, token = self._raw_request("GET", f"{self._api_base}/user")
         data = ensure_http_ok(resp, provider_name=self.config.name, secrets=(token,))
         return {"username": str(data.get("username", "")), "provider": self.config.name}
@@ -93,9 +93,12 @@ class GitLabProvider(ProviderClient):
         return repos
 
     def list_repos(self) -> list[RepoInfo]:
-        """Lista proyectos de grupo/subgrupo o usuario con paginación X-Next-Page."""
+        """List projects in a group/subgroup or user namespace using X-Next-Page."""
         encoded_ns = quote(self.config.namespace, safe="")
-        group_probe = f"{self._api_base}/groups/{encoded_ns}/projects?per_page=1&include_subgroups=false"
+        group_probe = (
+            f"{self._api_base}/groups/{encoded_ns}/projects"
+            "?per_page=1&include_subgroups=false"
+        )
         probe_resp, _ = self._raw_request("GET", group_probe)
         if probe_resp.status == 200:
             endpoint = (
@@ -106,7 +109,7 @@ class GitLabProvider(ProviderClient):
         return self._collect_paginated(user_endpoint)
 
     def get_repo(self, name: str) -> RepoInfo | None:
-        """Consulta un proyecto por path_with_namespace o None si 404."""
+        """Query project by path_with_namespace or return None on 404."""
         full = quote(f"{self.config.namespace}/{name}", safe="")
         resp, token = self._raw_request("GET", f"{self._api_base}/projects/{full}")
         if resp.status == 404:
@@ -129,7 +132,7 @@ class GitLabProvider(ProviderClient):
     def create_repo(
         self, name: str, *, private: bool, description: str = ""
     ) -> RepoInfo:
-        """Crea un proyecto en GitLab respetando visibilidad y namespace (REQ-010)."""
+        """Create a GitLab project preserving visibility and namespace (REQ-010)."""
         payload: dict[str, Any] = {
             "name": name,
             "path": name,

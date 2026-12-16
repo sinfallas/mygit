@@ -1,8 +1,11 @@
-"""Motor de sincronización de espejos multi-proveedor (REQ-010..REQ-012)."""
+"""Lock-free multi-provider mirroring engine with isolated bare directories (REQ-010..REQ-012)."""
 
 from __future__ import annotations
 
+import tempfile
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,7 +20,6 @@ from mygit.git_runner import (
     run_git,
     run_git_checked,
 )
-from mygit.locking import acquire_lock
 from mygit.mirror_audit import (
     ClientFactory,
     MirrorStatusOptions,
@@ -32,7 +34,7 @@ from mygit.safety import ensure_branch_not_protected, ensure_writable
 
 @dataclass(frozen=True)
 class MirrorSyncOptions:
-    """Opciones de sincronización de espejos (REQ-010..REQ-012)."""
+    """Options for mirror synchronization (REQ-010..REQ-012)."""
 
     pipeline_name: str | None = None
     repo_filter: str | None = None
@@ -40,7 +42,7 @@ class MirrorSyncOptions:
     prune: bool = False
     allow_protected: bool = False
     workers: int | None = None
-    lock_dir: Path | None = None
+    cache_dir: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -55,27 +57,38 @@ class _MirrorContext:
 @dataclass(frozen=True)
 class _RepoSyncJob:
     repo: RepoInfo
-    cache_path: Path
+    bare_path: Path
     source_refs: dict[str, str]
 
 
-def _update_bare_cache(
-    cache_path: Path, source_url: str, timeout_sec: int
+def _update_bare_clone(
+    bare_path: Path, source_url: str, timeout_sec: int
 ) -> dict[str, str]:
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-    if not cache_path.exists():
+    bare_path.parent.mkdir(parents=True, exist_ok=True)
+    if not bare_path.exists():
         run_git_checked(
-            ["clone", "--bare", source_url, str(cache_path)],
+            ["clone", "--bare", source_url, str(bare_path)],
             GitRunOptions(timeout_sec=timeout_sec),
         )
     else:
-        opts = GitRunOptions(cwd=cache_path, timeout_sec=timeout_sec)
+        opts = GitRunOptions(cwd=bare_path, timeout_sec=timeout_sec)
         run_git_checked(["remote", "set-url", "origin", source_url], opts)
         run_git_checked(["fetch", "--prune", "origin", *MIRROR_REFSPECS], opts)
-    refs_res = run_git(["show-ref"], GitRunOptions(cwd=cache_path))
+    refs_res = run_git(["show-ref"], GitRunOptions(cwd=bare_path))
     if refs_res.returncode != 0:
         return {}
     return parse_ls_remote_refs(refs_res.stdout)
+
+
+@contextmanager
+def _bare_workdir(ctx: _MirrorContext, repo_name: str) -> Iterator[Path]:
+    """Provide isolated temp bare dir by default or opt-in persistent cache (REQ-011)."""
+    persistent_root = ctx.options.cache_dir or ctx.config.defaults.resolved_cache_dir()
+    if persistent_root is not None:
+        yield persistent_root.expanduser() / ctx.pipeline.source / f"{repo_name}.git"
+        return
+    with tempfile.TemporaryDirectory(prefix="mygit-mirror-") as tmp_dir:
+        yield Path(tmp_dir) / f"{repo_name}.git"
 
 
 def _ensure_target_repo(
@@ -110,8 +123,8 @@ def _check_prune_safety(
             )
 
 
-def _push_cache_to_target(
-    cache_path: Path,
+def _push_bare_to_target(
+    bare_path: Path,
     source_refs: dict[str, str],
     target_url: str,
     ctx: _MirrorContext,
@@ -125,7 +138,7 @@ def _push_cache_to_target(
     cmd.extend([target_url, *MIRROR_REFSPECS])
     run_git_checked(
         cmd,
-        GitRunOptions(cwd=cache_path, timeout_sec=ctx.config.defaults.git_timeout_sec),
+        GitRunOptions(cwd=bare_path, timeout_sec=ctx.config.defaults.git_timeout_sec),
     )
 
 
@@ -154,7 +167,7 @@ def _sync_target_result(
         return _pending_state_row(base_row, state)
     if ctx.options.dry_run or target_repo is None:
         return {**base_row, "status": "WOULD_SYNC"}
-    _push_cache_to_target(job.cache_path, job.source_refs, target_repo.ssh_url, ctx)
+    _push_bare_to_target(job.bare_path, job.source_refs, target_repo.ssh_url, ctx)
     created = state == "created"
     status = "CREATED_AND_SYNCED" if created else "SYNCED"
     return {**base_row, "status": status, "created": created}
@@ -187,25 +200,21 @@ def _target_rows(
     ]
 
 
-def _execute_locked_sync(
+def _execute_isolated_sync(
     repo: RepoInfo,
-    cache_path: Path,
     target_clients: list[ProviderClient],
     ctx: _MirrorContext,
 ) -> list[dict[str, Any]]:
-    scope = f"mirror:{ctx.pipeline.source}:{repo.name}"
     try:
-        with acquire_lock(scope, lock_dir=ctx.options.lock_dir):
-            source_refs = _update_bare_cache(
-                cache_path, repo.ssh_url, ctx.config.defaults.git_timeout_sec
+        with _bare_workdir(ctx, repo.name) as bare_path:
+            source_refs = _update_bare_clone(
+                bare_path, repo.ssh_url, ctx.config.defaults.git_timeout_sec
             )
             if not source_refs:
                 return _target_rows(
                     repo.name, target_clients, "SKIPPED", {"reason": "EMPTY_SOURCE"}
                 )
-            job = _RepoSyncJob(
-                repo=repo, cache_path=cache_path, source_refs=source_refs
-            )
+            job = _RepoSyncJob(repo=repo, bare_path=bare_path, source_refs=source_refs)
             return [_sync_target_for_repo(job, t, ctx) for t in target_clients]
     except MyGitError as exc:
         return _target_rows(
@@ -223,15 +232,10 @@ def _sync_single_repo(
         return _target_rows(
             repo.name, target_clients, "SKIPPED", {"reason": "EMPTY_SOURCE"}
         )
-    cache_path = (
-        ctx.config.defaults.resolved_cache_dir()
-        / ctx.pipeline.source
-        / f"{repo.name}.git"
-    )
     if ctx.options.dry_run:
-        job = _RepoSyncJob(repo=repo, cache_path=cache_path, source_refs={})
+        job = _RepoSyncJob(repo=repo, bare_path=Path("."), source_refs={})
         return [_sync_target_for_repo(job, t, ctx) for t in target_clients]
-    return _execute_locked_sync(repo, cache_path, target_clients, ctx)
+    return _execute_isolated_sync(repo, target_clients, ctx)
 
 
 def _run_repos_parallel(
@@ -320,7 +324,7 @@ def mirror_sync(
     client_factory: ClientFactory = create_provider_client,
     refs_fetcher: RefsFetcher = ls_remote_refs,
 ) -> dict[str, Any]:
-    """Sincroniza uno o más pipelines de mirroring con aislamiento de fallos (REQ-010..012)."""
+    """Synchronize mirror pipelines with per-run isolation and fault isolation (REQ-010..012)."""
     if not options.dry_run:
         ensure_writable(config.safety, "mirror sync")
     pipelines = select_pipelines(config, options.pipeline_name)

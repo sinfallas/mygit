@@ -1,4 +1,4 @@
-"""Pruebas unitarias de flujo diario, worktrees, remotos y doctor."""
+"""Unit tests for daily Git workflows, worktrees, remotes, and doctor."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ from mygit.remotes import (
 
 
 def test_req_004_up_refresh_and_batch(tmp_path: Path) -> None:
-    """REQ-004: up omite limpio, commitea y empuja cambios/tags, refresh actualiza, batch aísla fallos."""
+    """REQ-004: up skips clean repo, commits/pushes changes+tags, refresh updates, batch isolates failures."""
     bare1 = init_bare_repo(tmp_path / "bare1.git")
     bare2 = init_bare_repo(tmp_path / "bare2.git")
     repo = init_local_repo(tmp_path / "workspace" / "app1", origin=bare1)
@@ -59,11 +59,9 @@ def test_req_004_up_refresh_and_batch(tmp_path: Path) -> None:
     assert up_res["status"] == "ok"
     assert "refs/tags/v0.1" in git(bare2, "show-ref")
 
-    # Refresh con dry-run y real
     assert run_refresh_single(repo, dry_run=True)["status"] == "would_refresh"
     assert run_refresh_single(repo)["status"] == "ok"
 
-    # Batch omite carpetas no-git y aísla fallos
     ws = tmp_path / "workspace"
     (ws / "not_a_repo").mkdir()
     broken = init_local_repo(ws / "broken_repo")
@@ -81,7 +79,7 @@ def test_req_004_up_refresh_and_batch(tmp_path: Path) -> None:
 def test_req_005_unlock_preserves_working_tree_locks_and_maintenance(
     tmp_path: Path,
 ) -> None:
-    """REQ-005: unlock borra solo .git/**/*.lock; reset y config/sconfig funcionan."""
+    """REQ-005: unlock deletes only .git/**/*.lock; reset and config/sconfig work."""
     repo = init_local_repo(tmp_path / "repo")
     (repo / "Cargo.lock").write_text("keep me\n", encoding="utf-8")
     (repo / "uv.lock").write_text("keep me too\n", encoding="utf-8")
@@ -101,7 +99,6 @@ def test_req_005_unlock_preserves_working_tree_locks_and_maintenance(
     assert (repo / "Cargo.lock").exists()
     assert (repo / "uv.lock").exists()
 
-    # Reset soft y reset hard con confirmación
     (repo / "second.txt").write_text("2\n", encoding="utf-8")
     git(repo, "add", "second.txt")
     git(repo, "commit", "-m", "second")
@@ -112,7 +109,6 @@ def test_req_005_unlock_preserves_working_tree_locks_and_maintenance(
         reset_revision(repo, hard=True, yes=False, interactive=False)
     assert reset_revision(repo, hard=True, yes=True)["mode"] == "hard"
 
-    # config y sconfig en modo local
     id_res = configure_identity(
         "Jesus Palencia", "sinfallas@gmail.com", local_repo=repo
     )
@@ -125,7 +121,7 @@ def test_req_005_unlock_preserves_working_tree_locks_and_maintenance(
 
 
 def test_req_018_worktrees_create_list_clean_and_rm(tmp_path: Path) -> None:
-    """REQ-005, REQ-018: wt create/list/rm y wt clean --merged omite worktrees sucios."""
+    """REQ-005, REQ-018: wt create/list/rm and wt clean --merged skips dirty worktrees."""
     repo = init_local_repo(tmp_path / "proj")
     created = wt_create(repo, "feat/clean-branch")
     assert created["created_branch"] is True
@@ -138,19 +134,16 @@ def test_req_018_worktrees_create_list_clean_and_rm(tmp_path: Path) -> None:
     wt_dirty_path = Path(created_dirty["path"])
     (wt_dirty_path / "unsaved.txt").write_text("dirty\n", encoding="utf-8")
 
-    # Legacy alias wt_add con rama existente
     git(repo, "branch", "legacy-br")
     legacy_path = tmp_path / "legacy-wt"
     assert wt_add(repo, legacy_path, "legacy-br")["status"] == "created"
     assert len(wt_list(repo)) == 4
 
-    # Dry-run clean
     dry_clean = wt_clean(repo, merged=True, dry_run=True)
     statuses_dry = {a["branch"]: a["status"] for a in dry_clean["actions"]}
     assert statuses_dry["feat/clean-branch"] == "WOULD_REMOVE"
     assert statuses_dry["feat/dirty-branch"] == "DIRTY_SKIPPED"
 
-    # Clean real: elimina limpios mergeados y conserva sucios
     real_clean = wt_clean(repo, merged=True, dry_run=False)
     statuses_real = {a["branch"]: a["status"] for a in real_clean["actions"]}
     assert statuses_real["feat/clean-branch"] == "REMOVED"
@@ -158,13 +151,12 @@ def test_req_018_worktrees_create_list_clean_and_rm(tmp_path: Path) -> None:
     assert not wt_clean_path.exists()
     assert wt_dirty_path.exists()
 
-    # wt_rm con force sobre worktree sucio
     assert wt_rm(repo, wt_dirty_path, force=True)["status"] == "removed"
     assert not wt_dirty_path.exists()
 
 
 def test_req_006_push_multi_remote_and_retry_failed(tmp_path: Path) -> None:
-    """REQ-006: Push multi-remoto registra fallos y reintenta solo los fallidos."""
+    """REQ-006: Multi-remote push persists failures and retries only failed remotes."""
     ok_bare = init_bare_repo(tmp_path / "ok.git")
     later_bare = tmp_path / "later.git"
     repo = init_local_repo(tmp_path / "app", origin=ok_bare)
@@ -176,25 +168,22 @@ def test_req_006_push_multi_remote_and_retry_failed(tmp_path: Path) -> None:
     assert first["succeeded"] == 1
     assert first["failed"] == 1
 
-    # Ahora creamos el bare faltante y ejecutamos --retry-failed
     init_bare_repo(later_bare)
     retry = push_repository(repo, PushOptions(retry_failed=True, state_dir=state_dir))
     assert retry["exit_code"] == int(ExitCode.OK)
     assert [r["remote"] for r in retry["results"]] == ["backup"]
 
-    # Segundo retry sin fallidos pendientes -> skipped
     empty_retry = push_repository(
         repo, PushOptions(retry_failed=True, state_dir=state_dir)
     )
     assert empty_retry["skipped"] == 1
 
-    # Remoto inexistente en --remotes lanza ConfigError
     with pytest.raises(ConfigError):
         push_repository(repo, PushOptions(remotes=("ghost",), state_dir=state_dir))
 
 
 def test_req_007_remotes_sync_conflicts_and_force(tmp_path: Path) -> None:
-    """REQ-007: Alinea remotos SSH preservando conflictos sin --force y actualizando con --force."""
+    """REQ-007: Aligns SSH remotes preserving conflicts without --force and updating with --force."""
     cfg_file = write_secure_config(
         tmp_path / "config.toml",
         """
@@ -238,7 +227,7 @@ namespace = "sinfallas"
 
 
 def test_req_013_init_and_doctor(tmp_path: Path) -> None:
-    """REQ-013: init crea 0600 sin sobrescribir y doctor reporta PASS/FAIL/SKIPPED."""
+    """REQ-013: init creates 0600 template without overwriting and doctor reports PASS/FAIL/SKIPPED."""
     cfg_path = tmp_path / "conf" / "config.toml"
     created = init_config_file(cfg_path)
     assert created["mode"] == "0600"
@@ -248,14 +237,12 @@ def test_req_013_init_and_doctor(tmp_path: Path) -> None:
         init_config_file(cfg_path, force=False)
     assert init_config_file(cfg_path, force=True)["status"] == "created"
 
-    # Doctor sin config -> SKIPPED
     no_cfg = run_doctor(tmp_path / "missing.toml")
     assert any(
         c["component"] == "config" and c["status"] == "SKIPPED"
         for c in no_cfg["checks"]
     )
 
-    # Doctor con proveedor generic-ssh + probe SSH mockeado
     ssh_cfg = write_secure_config(
         tmp_path / "ssh.toml",
         """
@@ -280,7 +267,6 @@ namespace = "~sinfallas"
         for c in ok_doc["checks"]
     )
 
-    # probe_ssh con saludo estándar de GitHub/GitLab
     prov = ProviderConfig(
         name="gh", provider_type="github", git_host="github.com", namespace="u"
     )

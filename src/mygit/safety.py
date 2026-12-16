@@ -1,4 +1,4 @@
-"""Guardrails de seguridad para humanos y agentes de IA (REQ-015, REQ-017)."""
+"""Safety guardrails for human users and AI agents (REQ-015, REQ-017)."""
 
 from __future__ import annotations
 
@@ -12,32 +12,29 @@ from mygit.errors import GuardrailError
 from mygit.git_runner import GitRunOptions, is_interactive, run_git_checked
 
 _CONTENT_SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("token_github", re.compile(r"gh[pousr]_[A-Za-z0-9_]{20,}")),
-    ("token_github_pat", re.compile(r"github_pat_[A-Za-z0-9_]{20,}")),
-    ("token_gitlab", re.compile(r"glpat-[A-Za-z0-9_-]{16,}")),
-    (
-        "clave_privada_pem",
-        re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----"),
-    ),
-    ("clave_aws", re.compile(r"AKIA[0-9A-Z]{16}")),
+    ("github_token", re.compile(r"gh[pousr]_[A-Za-z0-9_]{20,}")),
+    ("github_pat", re.compile(r"github_pat_[A-Za-z0-9_]{20,}")),
+    ("gitlab_token", re.compile(r"glpat-[A-Za-z0-9_-]{16,}")),
+    ("pem_private_key", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
+    ("aws_access_key", re.compile(r"AKIA[0-9A-Z]{16}")),
 )
 _MAX_TEXT_SCAN_BYTES = 1024 * 1024
 
 
 @dataclass(frozen=True)
 class SafetyFinding:
-    """Hallazgo de seguridad en árbol de trabajo (sin exponer valores secretos)."""
+    """Working-tree risk finding (never stores secret values)."""
 
     path: str
     reason: str
 
 
 def ensure_writable(safety: SafetyConfig, operation: str) -> None:
-    """Bloquea operaciones mutadoras cuando read_only está activo (REQ-017)."""
+    """Block mutating operations while read_only mode is active (REQ-017)."""
     if safety.read_only:
         raise GuardrailError(
-            f"Operación '{operation}' bloqueada: modo solo lectura activo.",
-            hint="Desactiva MYGIT_READ_ONLY o safety.read_only en config.toml.",
+            f"Operation '{operation}' blocked: read-only mode is enabled.",
+            hint="Unset MYGIT_READ_ONLY or set safety.read_only = false in config.toml.",
             details={"operation": operation, "read_only": True},
         )
 
@@ -45,29 +42,29 @@ def ensure_writable(safety: SafetyConfig, operation: str) -> None:
 def ensure_confirmed(
     prompt: str, *, yes: bool, interactive: bool | None = None
 ) -> None:
-    """Exige confirmación explícita y falla rápido sin TTY (REQ-015)."""
+    """Require explicit confirmation and fail fast without a TTY (REQ-015)."""
     if yes:
         return
     tty = interactive if interactive is not None else is_interactive()
     if not tty:
         raise GuardrailError(
-            f"Confirmación requerida en modo no interactivo: {prompt}",
-            hint="Vuelve a ejecutar pasando --yes para confirmar explícitamente.",
+            f"Confirmation required in non-interactive mode: {prompt}",
+            hint="Re-run with --yes to confirm explicitly.",
         )
-    answer = input(f"{prompt} [s/N]: ").strip().lower()
-    if answer not in {"s", "si", "sí", "y", "yes"}:
-        raise GuardrailError("Operación cancelada por el usuario.")
+    answer = input(f"{prompt} [y/N]: ").strip().lower()
+    if answer not in {"y", "yes"}:
+        raise GuardrailError("Operation cancelled by user.")
 
 
 def ensure_branch_not_protected(
     branch: str, safety: SafetyConfig, *, allow_protected: bool
 ) -> None:
-    """Impide acciones destructivas sobre ramas protegidas (REQ-017)."""
+    """Prevent destructive actions on protected branches (REQ-017)."""
     clean = branch.removeprefix("refs/heads/")
     if clean in safety.protected_branches and not allow_protected:
         raise GuardrailError(
-            f"Rama protegida '{clean}' bloqueada por [safety].",
-            hint="Usa --allow-protected si realmente deseas modificar esta rama.",
+            f"Protected branch '{clean}' is blocked by [safety] policy.",
+            hint="Pass --allow-protected to explicitly allow modifying this branch.",
             details={"branch": clean},
         )
 
@@ -147,7 +144,7 @@ def _inspect_single_path(
 
 
 def scan_working_tree(repo: Path, safety: SafetyConfig) -> list[SafetyFinding]:
-    """Escanea archivos modificados o sin rastrear en busca de riesgos (REQ-017)."""
+    """Scan modified and untracked files for secrets or oversized assets (REQ-017)."""
     findings: list[SafetyFinding] = []
     for rel_path in _changed_paths(repo):
         findings.extend(_inspect_single_path(repo, rel_path, safety))
@@ -157,7 +154,7 @@ def scan_working_tree(repo: Path, safety: SafetyConfig) -> list[SafetyFinding]:
 def enforce_pre_commit_safety(
     repo: Path, safety: SafetyConfig, *, allow_risky: bool
 ) -> None:
-    """Detiene el commit si hay hallazgos de seguridad y falta --allow-risky."""
+    """Abort commit when risky files are detected without --allow-risky (REQ-017)."""
     if allow_risky:
         return
     findings = scan_working_tree(repo, safety)
@@ -165,7 +162,7 @@ def enforce_pre_commit_safety(
         items = [{"path": f.path, "reason": f.reason} for f in findings]
         listed = ", ".join(f"{f.path} ({f.reason})" for f in findings)
         raise GuardrailError(
-            f"Guardrail pre-commit bloqueado por archivos de riesgo: {listed}",
-            hint="Elimina/ignora estos archivos o vuelve a ejecutar con --allow-risky.",
+            f"Pre-commit safety guardrail blocked risky files: {listed}",
+            hint="Remove or ignore these files, or re-run with --allow-risky.",
             details={"findings": items},
         )

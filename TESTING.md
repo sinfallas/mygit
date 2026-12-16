@@ -1,17 +1,17 @@
-# 🛡️ Estrategia y Cuadro de Pruebas (TESTING.md) — mygit (`v2.0.0`)
+# 🛡️ Testing Strategy & Verification Matrix (TESTING.md) — mygit (`v2.0.0`)
 
-- **Tier QA-11X:** `standard`
-- **Stacks detectados:** `python` (Python 3.11+ biblioteca estándar pura)
-- **Regla Cero:** Toda ejecución de pruebas, linters y escáneres corre en contenedores Docker efímeros sin root (`sinfallas/base-python-uv:3.15`, `--rm --restart=no --network none`).
+- **QA-11X Tier:** `standard`
+- **Detected Stacks:** `python` (pure Python 3.11+ stdlib)
+- **Rule Zero (Local Only):** All linters, type checks, security scanners, and test suites execute locally inside non-root ephemeral Docker containers (`sinfallas/base-python-uv:3.15`, `--rm --restart=no --network none`). No cloud CI / GitHub Actions workflows are used.
 
-## Comandos de Verificación
-- `make qa-lint` / `run_ephemeral_qa(stage="lint")`: escaneo de secretos, `ruff check`, `ruff format --check`, `mypy --strict`, `radon cc/mi` Grado A y `bandit`.
-- `make qa-unit` / `run_ephemeral_qa(stage="unit")`: pruebas unitarias aisladas (`tests/unit/*.unit.py`) con cobertura de ramas `>= 95%` y trazabilidad `REQ-001`–`REQ-018`.
-- `make qa-integration` / `run_ephemeral_qa(stage="integration")`: pruebas de integración E2E (`tests/integration/test_e2e_mirror.int.py`) con repositorios bare Git reales y servidor HTTP local.
-- `make certify` / `certify_11x_gate`: compuerta de certificación previa al commit local (`QA-GIT-GATE-01`).
+## Verification Commands
+- `make qa-lint` / `run_ephemeral_qa(stage="lint")`: secret scan, `ruff check`, `ruff format --check`, `mypy --strict`, Radon Grade A CC/MI, and `bandit`.
+- `make qa-unit` / `run_ephemeral_qa(stage="unit")`: unit suite (`tests/unit/*.unit.py`) enforcing `>= 95%` branch coverage with literal `REQ-001`–`REQ-021` traceability (`REQ-003` retired).
+- `make qa-integration` / `run_ephemeral_qa(stage="integration")`: E2E integration suite (`tests/integration/test_e2e_mirror.int.py`) using real local bare Git repositories and a local HTTP server.
+- `make certify` / `certify_11x_gate`: pre-commit certification gate (`QA-GIT-GATE-01`).
 
-## Umbrales Mínimos
-- Cobertura unitaria (ramas): `>= 95%` (alcanzado: `97.70%`).
-- Complejidad ciclomática: `CC <= 5` (Ruff `C901` y Radon Grado A) e índice de mantenibilidad Grado A.
-- Tipado estático: `mypy --strict` con `0` errores.
-- Seguridad estática: `0` hallazgos `CRITICAL`/`HIGH` (`audit_security_stig_owasp` + `bandit`).
+## Quality Thresholds
+- Unit branch coverage: `>= 95%` (measured: `97.24%`).
+- Cyclomatic complexity: `CC <= 5` (Ruff `C901` + Radon Grade A) and Maintainability Index Grade A.
+- Static typing: `mypy --strict` with `0` issues.
+- Static security: `0` `CRITICAL`/`HIGH` findings (`audit_security_stig_owasp` + `bandit`).

@@ -1,4 +1,4 @@
-"""Pruebas unitarias de casos borde para cobertura de ramas >= 95% (REQ-001..REQ-018)."""
+"""Edge-case unit tests ensuring >= 95% branch coverage (REQ-001..REQ-021)."""
 
 from __future__ import annotations
 
@@ -71,7 +71,7 @@ def test_req_014_req_015_cli_full_subcommand_coverage(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """REQ-014, REQ-015, REQ-017, REQ-018: Cobertura completa de subcomandos y errores CLI."""
+    """REQ-014, REQ-015, REQ-017, REQ-018: Full CLI subcommands and error paths."""
     with patch("sys.argv", ["mygit"]):
         with pytest.raises(SystemExit) as sys_exc:
             main()
@@ -84,7 +84,6 @@ def test_req_014_req_015_cli_full_subcommand_coverage(
     git(repo, "add", "a.txt")
     git(repo, "commit", "-m", "second")
 
-    # wt subcommands via CLI
     assert (
         run_cli(["wt", "create", "feat/cli-wt", "--base", "main", "--json"], cwd=repo)
         == 0
@@ -102,13 +101,11 @@ def test_req_014_req_015_cli_full_subcommand_coverage(
     assert run_cli(["wt-rm", str(wt2), "--json"], cwd=repo) == 0
     capsys.readouterr()
 
-    # Subcomandos incompletos -> exit 2
     assert run_cli(["wt", "--json"], cwd=repo) == 2
     assert run_cli(["remotes", "--json"], cwd=repo) == 2
     assert run_cli(["mirror", "--json"], cwd=repo) == 2
     capsys.readouterr()
 
-    # reset-soft y reset-hard con y sin --yes
     assert run_cli(["reset-soft", "--json"], cwd=repo) == 0
     capsys.readouterr()
     git(repo, "commit", "-m", "second again")
@@ -119,13 +116,11 @@ def test_req_014_req_015_cli_full_subcommand_coverage(
     assert run_cli(["reset-hard", "--yes", "--json"], cwd=repo) == 0
     capsys.readouterr()
 
-    # MYGIT_READ_ONLY bloquea mutaciones vía CLI
     monkeypatch.setenv("MYGIT_READ_ONLY", "1")
     assert run_cli(["push", "--json"], cwd=repo) == int(ExitCode.GUARDRAIL_BLOCKED)
     capsys.readouterr()
     monkeypatch.delenv("MYGIT_READ_ONLY")
 
-    # mirror status y sync con config sin pipelines -> exit 2
     empty_cfg = write_secure_config(
         tmp_path / "empty.toml", "[defaults]\nworkers = 1\n"
     )
@@ -137,7 +132,7 @@ def test_req_014_req_015_cli_full_subcommand_coverage(
 def test_req_016_context_and_reporting_edge_cases(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-014, REQ-016: Edge cases de context (behind, stashes, truncado) y reporting."""
+    """REQ-014, REQ-016: Context edge cases (behind, stashes, truncation) and reporting."""
     assert _parse_ahead_behind("## main...origin/main [ahead 3, behind 2]") == (3, 2)
     counts = _parse_porcelain_counts(["M  a.py", " M b.py", "MM c.py", "?? d.py", "x"])
     assert counts == {"staged": 2, "unstaged": 2, "untracked": 1}
@@ -146,11 +141,13 @@ def test_req_016_context_and_reporting_edge_cases(
         "worktrees": [f"/very/long/path/{i}" for i in range(20)],
         "git_locks": [f".git/lock-{i}.lock" for i in range(20)],
         "remotes": {f"rem-{i}": f"git@host:ns/repo-{i}.git" for i in range(20)},
+        "recent": [f"abc1234|2026-12-16|dev|commit {i}" for i in range(10)],
         "truncated": False,
     }
     trimmed = _trim_to_budget(big_payload, limit=120)
     assert trimmed["truncated"] is True
     assert len(trimmed["worktrees"]) == 5
+    assert len(trimmed["recent"]) == 3
 
     not_git = tmp_path / "plain"
     not_git.mkdir()
@@ -158,7 +155,6 @@ def test_req_016_context_and_reporting_edge_cases(
     assert _list_worktree_paths(not_git) == []
     assert _stash_count(not_git) == 0
 
-    # reporting.use_color sin NO_COLOR
     monkeypatch.delenv("NO_COLOR", raising=False)
     fake_tty = MagicMock()
     fake_tty.isatty.return_value = True
@@ -168,17 +164,16 @@ def test_req_016_context_and_reporting_edge_cases(
     assert use_color(fake_closed) is False
     assert style("txt", "unknown", color=True) == "txt"
 
-    # git_runner edge cases
     with patch("sys.stdin", fake_closed):
         assert is_interactive() is False
     monkeypatch.setenv("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
     env = build_git_env(GitRunOptions(non_interactive=True))
     assert env["GIT_SSH_COMMAND"] == "ssh -o BatchMode=yes"
-    assert str(MyGitError("hola")) == "hola"
+    assert str(MyGitError("hello")) == "hello"
 
 
 def test_req_004_req_005_req_018_daily_and_safety_edges(tmp_path: Path) -> None:
-    """REQ-004, REQ-005, REQ-017, REQ-018: Rutas inválidas, rename, worktree prunable y batch error."""
+    """REQ-004, REQ-005, REQ-017, REQ-018: Invalid paths, rename, existing branch wt, batch error."""
     plain = tmp_path / "not-git"
     plain.mkdir()
     safety = SafetyConfig()
@@ -200,18 +195,15 @@ def test_req_004_req_005_req_018_daily_and_safety_edges(tmp_path: Path) -> None:
         with pytest.raises(ConfigError):
             fn()
 
-    # Worktree con rama existente + carpeta borrada (PRUNABLE)
     repo = init_local_repo(tmp_path / "r1")
     git(repo, "branch", "existing-br")
     created = wt_create(repo, "existing-br", path=str(tmp_path / "r1-existing"))
     assert created["created_branch"] is False
 
-    # Rename + block_secret_files=False en safety
     git(repo, "mv", "README.md", "DOC.md")
     assert scan_working_tree(repo, SafetyConfig(block_secret_files=False)) == []
     assert _scan_file_content(tmp_path / "nonexistent-file") is None
 
-    # Batch captura MyGitError (p. ej. GuardrailError por .env)
     parent = tmp_path / "batch"
     child = init_local_repo(parent / "c1")
     (child / ".env").write_text("K=V\n", encoding="utf-8")
@@ -221,12 +213,11 @@ def test_req_004_req_005_req_018_daily_and_safety_edges(tmp_path: Path) -> None:
 
 
 def test_req_006_req_007_req_013_remotes_and_doctor_edges(tmp_path: Path) -> None:
-    """REQ-006, REQ-007, REQ-013: Corrupt state JSON, default remote, tags fail, doctor FAIL."""
+    """REQ-006, REQ-007, REQ-013: Corrupt push state, alt default remote, tag fail, doctor FAIL."""
     bad_state = tmp_path / "corrupt.json"
     bad_state.write_text("{not-json", encoding="utf-8")
     assert _load_failed_remotes(bad_state) == []
 
-    # Default remote sin 'origin' usa primer remoto ordenado
     bare = init_bare_repo(tmp_path / "alt.git")
     repo = init_local_repo(tmp_path / "alt-work")
     git(repo, "remote", "add", "alt", str(bare))
@@ -234,7 +225,6 @@ def test_req_006_req_007_req_013_remotes_and_doctor_edges(tmp_path: Path) -> Non
     assert res["succeeded"] == 1
     assert res["results"][0]["remote"] == "alt"
 
-    # Fallo en segunda fase (--tags)
     with patch(
         "mygit.remotes._run_git_push_step",
         side_effect=[(True, 5, ""), (False, 3, "tag rejected")],
@@ -244,7 +234,6 @@ def test_req_006_req_007_req_013_remotes_and_doctor_edges(tmp_path: Path) -> Non
         )
         assert tag_fail["failed"] == 1
 
-    # remotes sync: unknown provider + force with dry-run
     cfg_file = write_secure_config(
         tmp_path / "rem.toml",
         '[providers.gh]\ntype = "github"\ngit_host = "github.com"\nusername = "u"\n',
@@ -256,7 +245,6 @@ def test_req_006_req_007_req_013_remotes_and_doctor_edges(tmp_path: Path) -> Non
     upd = sync_local_remotes(repo, cfg, RemoteSyncOptions(force=True, dry_run=True))
     assert upd["actions"][0]["status"] == "would_update"
 
-    # doctor: git FAIL, probe_ssh timeout & fail, invalid config perms, API pass/fail
     with patch("mygit.doctor.run_git", side_effect=MyGitError("no git")):
         assert _check_git()["status"] == "FAIL"
     with patch("mygit.doctor.run_git", return_value=GitResult(1, "", "err", 1)):
@@ -289,7 +277,6 @@ def test_req_006_req_007_req_013_remotes_and_doctor_edges(tmp_path: Path) -> Non
     doc_bad = run_doctor(bad_cfg)
     assert doc_bad["exit_code"] == int(ExitCode.AUTH_OR_NETWORK)
 
-    # API PASS y FAIL en doctor
     good_cfg = write_secure_config(
         tmp_path / "good.toml",
         '[providers.gh]\ntype = "github"\ngit_host = "github.com"\nusername = "u"\ntoken_env = "NO_SUCH_TOK"\n',
@@ -341,7 +328,7 @@ class _MirrorStubClient(GenericSSHProvider):
 def test_req_008_providers_http_and_tls_edges(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-008: Errores HTTP, conexiones TLS verify/unverified y GitLab namespace None."""
+    """REQ-008: HTTP errors, TLS verified/unverified connections, and GitLab namespace None."""
     with pytest.raises(ConfigError):
         create_provider_client(
             ProviderConfig(
@@ -403,10 +390,10 @@ def test_req_008_providers_http_and_tls_edges(
         select_pipelines(empty_cfg, None)
 
 
-def test_req_009_req_010_req_011_mirror_out_of_date_parallel_and_prune(
+def test_req_009_req_010_req_011_mirror_out_of_date_parallel_and_opt_in_cache(
     tmp_path: Path,
 ) -> None:
-    """REQ-009..REQ-012: Mirror OUT_OF_DATE, create_missing=False, workers=2, prune y caché."""
+    """REQ-009..REQ-012: Mirror OUT_OF_DATE, workers=2 parallel, prune, and opt-in persistent cache_dir."""
     src1 = init_bare_repo(tmp_path / "src1.git")
     w1 = init_local_repo(tmp_path / "w1", origin=src1)
     src2 = init_bare_repo(tmp_path / "src2.git")
@@ -422,9 +409,8 @@ def test_req_009_req_010_req_011_mirror_out_of_date_parallel_and_prune(
 
     cfg_file = write_secure_config(
         tmp_path / "m.toml",
-        f"""
+        """
 [defaults]
-cache_dir = "{tmp_path / "cache"}"
 workers = 2
 
 [providers.s]
@@ -472,17 +458,28 @@ prune = false
     assert dry_map["r1"] == "WOULD_SYNC"
     assert dry_map["r3"] == "SKIPPED"
 
+    # Parallel sync using isolated temp directories + prune non-protected branch
     sy1 = mirror_sync(
         cfg,
-        MirrorSyncOptions(prune=True, workers=2, lock_dir=tmp_path / "locks"),
+        MirrorSyncOptions(prune=True, workers=2),
         client_factory=_factory,
     )
     assert sy1["exit_code"] == int(ExitCode.OK)
     assert "stale-feature" not in git(dst1, "show-ref")
 
+    # Opt-in persistent --cache-dir populated and reused on second run
+    opt_cache = tmp_path / "opt-cache"
     sy2 = mirror_sync(
         cfg,
-        MirrorSyncOptions(repo_filter="r1", workers=1, lock_dir=tmp_path / "locks"),
+        MirrorSyncOptions(repo_filter="r1", workers=1, cache_dir=opt_cache),
         client_factory=_factory,
     )
     assert sy2["summary"]["synced"] == 1
+    assert (opt_cache / "s" / "r1.git").is_dir()
+
+    sy3 = mirror_sync(
+        cfg,
+        MirrorSyncOptions(repo_filter="r1", workers=1, cache_dir=opt_cache),
+        client_factory=_factory,
+    )
+    assert sy3["summary"]["synced"] == 1

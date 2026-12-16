@@ -1,25 +1,26 @@
 # Changelog
 
-Todos los cambios notables de **mygit** se documentan en este archivo (formato Keep a Changelog / SemVer).
+All notable changes to **mygit** are documented in this file (Keep a Changelog / SemVer).
 
 ## [Unreleased]
 
-### Añadido
-- Reescritura completa a **mygit v2.0.0** en Python 3.11+ biblioteca estándar pura (cero dependencias externas de runtime, punto de entrada `mygit = "mygit.cli:main"` en `pyproject.toml`).
-- Configuración declarativa segura `~/.config/mygit/config.toml` con validación de permisos `0600`, proveedores nombrados agnósticos (`github`, `gitlab` cloud/self-hosted con grupos y subgrupos, `generic-ssh`) y pipelines direccionales `[[mirrors]]`.
-- Motor de mirroring `mygit mirror status` (auditoría de solo lectura) y `mygit mirror sync` (caché bare persistente, creación automática de repos faltantes respetando visibilidad, refspecs explícitos `refs/heads/*` y `refs/tags/*` excluyendo `refs/pull/*` y `refs/merge-requests/*`, aislamiento de fallos parciales y `--prune` opt-in).
-- Empuje multi-remoto `mygit push` con persistencia de fallidos y `--retry-failed`, además de `mygit remotes sync`, `mygit init` y `mygit doctor`.
-- Capacidades AI-ready: envelope `--json` universal, códigos de salida semánticos (`0`–`6`), fail-fast sin TTY (`GIT_TERMINAL_PROMPT=0` y SSH `BatchMode=yes`), `mygit context --json` (`<= 4 KB`), `mygit capabilities --json`, guardrails `[safety]` (`MYGIT_READ_ONLY`, escaneo pre-commit de secretos/archivos grandes y protección de ramas) y worktrees mejorados (`wt create`, `wt clean --merged`).
-- Gobernanza QA-11X tier `standard` en Docker efímero no-root (`ruff`, `mypy --strict`, Radon Grado A, Bandit SAST y `pytest` con cobertura de ramas `>= 95%`).
+### Added
+- Complete rewrite to **mygit v2.0.0** in pure Python 3.11+ stdlib (`dependencies = []`, standard `pyproject.toml` console entry point `mygit = "mygit.cli:main"`), with all CLI output, documentation, and governance in English.
+- Declarative `~/.config/mygit/config.toml` configuration enforcing `0600` permissions, direction-agnostic provider profiles (`github`, `gitlab` cloud/self-hosted with groups and subgroups, `generic-ssh`), and `[[mirrors]]` pipelines.
+- Lock-free mirroring engine (`mygit mirror status` read-only drift audit and `mygit mirror sync` with isolated per-run temporary bare directories by default, opt-in `--cache-dir`, automatic missing repository creation preserving visibility, clean `refs/heads/*` + `refs/tags/*` refspecs excluding `refs/pull/*` and `refs/merge-requests/*`, fault isolation, and opt-in `--prune`).
+- Multi-remote `mygit push` with persistent failed-remote tracking and `--retry-failed`, plus `mygit remotes sync`, `mygit init`, and `mygit doctor`.
+- Token-efficient AI agent capabilities: universal minified `--json` envelope (`--pretty` optional), `--quiet-ok` Pass-Quiet/Fail-Verbose mode, `mygit diff-summary` (hunk headers excluding lockfiles/binaries with strict byte cap), `mygit log-compact`, enriched `mygit context --recent --with-diff-stat` (`<= 4 KB`), `mygit capabilities`, `[safety]` pre-commit secret/oversized-file guardrails, `MYGIT_READ_ONLY=1`, protected-branch guards, non-TTY fail-fast (`GIT_TERMINAL_PROMPT=0`, SSH `BatchMode=yes`), and enhanced parallel worktrees (`wt create`, `wt clean --merged`).
+- Local-only QA-11X `standard` governance running in non-root ephemeral Docker (`ruff`, `mypy --strict`, Radon Grade A, Bandit SAST, `pytest` with `>= 95%` branch coverage, and `certify_11x_gate`).
 
-### Corregido
-- `unlock`/`unlock-all` ahora elimina exclusivamente archivos `*.lock` dentro de `.git/` sin afectar lockfiles legítimos del árbol de trabajo.
-- `up`/`sup` y variantes `*-all` verifican repositorios Git válidos y omiten commits cuando no hay cambios pendientes en lugar de abortar el lote.
+### Fixed
+- `unlock`/`unlock-all` now removes `*.lock` files strictly inside `.git/` without touching working-tree lockfiles.
+- `up`/`sup` and `*-all` batch commands validate Git repositories and skip clean working trees instead of aborting batches.
 
-### Eliminado
-- Comandos heredados de v1.4 retirados en v2.0: `change`, `change-all`, `schange`, `schange-all` e `instalar` (así como `.travis.yml`, `gpg.txt`, `TODO` y el script Bash v1.4 en la rama `v2`).
+### Removed
+- Retired CLI-level `flock` mutual exclusion (`REQ-003`) to allow unrestricted parallel execution across terminals, worktrees, and AI subagents.
+- Removed legacy v1.4 commands (`change`, `change-all`, `schange`, `schange-all`, `instalar`) and obsolete files (`.travis.yml`, `TODO`, `gpg.txt`, legacy `changelog`, and v1.4 Bash script on branch `v2`).
 
 ## [1.4.0] - 2025-09-03
 
-### Añadido
-- Versión final del script Bash original (`v1.4`) con soporte de `up`, `sup`, `refresh`, `unlock`, `wt-*`, `reset-soft` y `reset-hard`.
+### Added
+- Final v1.4 Bash implementation supporting `up`, `sup`, `refresh`, `unlock`, `wt-*`, `reset-soft`, and `reset-hard`.

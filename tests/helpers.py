@@ -1,4 +1,4 @@
-"""Helpers reutilizables con repositorios Git locales reales y configs 0600."""
+"""Reusable helpers for local Git repositories and 0600 config fixtures."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 def git(cwd: Path, *args: str) -> str:
-    """Ejecuta git en un repositorio temporal de prueba."""
+    """Run git in a temporary test repository."""
     res = subprocess.run(
         ["git", *args],
         cwd=str(cwd),
@@ -20,7 +20,7 @@ def git(cwd: Path, *args: str) -> str:
 
 
 def init_bare_repo(path: Path) -> Path:
-    """Crea un repositorio Git bare local."""
+    """Create a local bare Git repository."""
     path.mkdir(parents=True, exist_ok=True)
     git(path, "init", "--bare", "-b", "main")
     return path
@@ -33,7 +33,7 @@ def init_local_repo(
     with_commit: bool = True,
     origin: Path | None = None,
 ) -> Path:
-    """Crea un repositorio Git de trabajo local configurado con identidad de prueba."""
+    """Create a local Git working repository configured with a test identity."""
     path.mkdir(parents=True, exist_ok=True)
     git(path, "init", "-b", branch)
     git(path, "config", "user.name", "Tester")
@@ -51,7 +51,7 @@ def init_local_repo(
 
 
 def write_secure_config(path: Path, content: str) -> Path:
-    """Escribe un archivo config.toml con permisos estrictos 0600."""
+    """Write a config.toml file with strict 0600 permissions."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
     os.chmod(path, 0o600)

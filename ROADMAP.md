@@ -1,16 +1,16 @@
-# 🗺️ Hoja de Ruta Viva — mygit
+# 🗺️ Living Roadmap — mygit
 
-> **Política Patrón A (Roadmap Vivo):** conserva únicamente hitos en curso o planificados. Al cerrar un hito al `100%`, resume los cambios orientados al usuario bajo `## [Unreleased]` en [`CHANGELOG.md`](CHANGELOG.md) y retíralo de este archivo (`verify_roadmap_consistency.py --graduate <N> --apply`).
+> **Living Roadmap Policy (Pattern A):** keep only active or planned milestones here. When a milestone reaches `100%`, summarize user-facing changes under `## [Unreleased]` in [`CHANGELOG.md`](CHANGELOG.md) and graduate it out of this file (`verify_roadmap_consistency.py --graduate <N> --apply`).
 
-| Hito | Alcance | Prioridad | Estado | Progreso |
+| Milestone | Scope | Priority | Status | Progress |
 | :--- | :--- | :--- | :--- | :--- |
-| **Hito 2** | Conectores API adicionales (Bitbucket Cloud y Codeberg/Forgejo) | Media | ⏳ Pendiente | `0%` |
-| **Hito 3** | Automatización periódica opcional (`systemd --user` timer) y servidor MCP opt-in | Baja | ⏳ Pendiente | `0%` |
+| **Milestone 2** | Additional REST API connectors (Bitbucket Cloud and Codeberg/Forgejo) | Medium | ⏳ Pending | `0%` |
+| **Milestone 3** | Optional periodic automation (`systemd --user` timer) and live sandbox smoke target | Low | ⏳ Pending | `0%` |
 
-## ⏳ Hito 2: Conectores API adicionales (v2.1)
-- [ ] Implementar conector REST `BitbucketProvider` respetando límites de workspace.
-- [ ] Implementar conector REST `ForgejoProvider` compatible con Codeberg y Gitea/Forgejo self-hosted.
+## ⏳ Milestone 2: Additional REST API connectors (v2.1)
+- [ ] Implement `BitbucketProvider` REST connector respecting workspace quotas.
+- [ ] Implement `ForgejoProvider` REST connector for Codeberg and self-hosted Gitea/Forgejo.
 
-## ⏳ Hito 3: Automatización y MCP opt-in (v2.2)
-- [ ] Subcomando `mygit timer install|status|remove` para timers `systemd --user`.
-- [ ] Evaluar modo `mygit mcp --stdio [--read-only]` en stdlib puro si surgen clientes sin shell.
+## ⏳ Milestone 3: Periodic automation & live sandbox smoke (v2.2)
+- [ ] Add `mygit timer install|status|remove` for local `systemd --user` timers.
+- [ ] Add opt-in `@pytest.mark.live` smoke test target against a dedicated disposable sandbox repo.

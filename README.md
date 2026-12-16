@@ -3,53 +3,54 @@
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/sinfallas/mygit)
 [![GitHub license](https://sinfallas.files.wordpress.com/2016/02/gpl.png)](https://github.com/sinfallas/mygit/blob/master/LICENSE)
 
-Herramienta CLI escrita en **Python 3.11+ biblioteca estándar pura** (cero dependencias externas de runtime) para automatizar el flujo diario de Git, empujar a múltiples remotos, sincronizar espejos entre instancias de GitHub y GitLab (cloud o self-hosted) y operar de forma segura con humanos o agentes de IA.
+A zero-dependency **Python 3.11+ stdlib** CLI for daily Git workflows, multi-remote pushes, direction-agnostic GitHub/GitLab repository mirroring (cloud and self-hosted), and token-efficient AI coding agent automation.
 
-## Requisitos
+## Requirements
 - `python3 >= 3.11`
 - `git`
-- `ssh` (para transporte Git) y `gnupg` (opcional, para commits firmados con `sup`/`--sign`)
+- `ssh` (for Git transport) and `gnupg` (optional, for GPG-signed commits via `sup`/`--sign`)
 
-## Instalación local
+## Local Installation
 
 ```bash
 pip install --no-build-isolation .
-# o ejecución directa desde el repositorio:
+# Or run directly from the repository:
 PYTHONPATH=src python3 -m mygit --help
 ```
 
-## Inicio rápido
+## Quick Start
 
-1. Genera la configuración declarativa segura (`0600`) en `~/.config/mygit/config.toml`:
+1. Generate a secure (`0600`) declarative config at `~/.config/mygit/config.toml`:
    ```bash
    mygit init
    ```
-2. Exporta tus tokens de API (nunca se guardan en `.git/config` ni en texto plano en el repo):
+2. Export API tokens (never stored in `.git/config` or printed in logs):
    ```bash
    export MYGIT_GITHUB_TOKEN="..."
    export MYGIT_GITLAB_TOKEN="..."
    ```
-3. Verifica entorno, SSH y APIs:
+3. Verify Git, config, SSH, and API connectivity:
    ```bash
    mygit doctor
    ```
-4. Audita el desfase de tus espejos sin modificar nada y sincroniza:
+4. Audit mirror drift without writing anything, preview, and sync:
    ```bash
    mygit mirror status
    mygit mirror sync --dry-run
    mygit mirror sync
    ```
 
-## Configuración declarativa (`~/.config/mygit/config.toml`)
+## Declarative Configuration (`~/.config/mygit/config.toml`)
 
-Los pipelines `[[mirrors]]` son **agnósticos de dirección**: puedes espejar `github -> gitlab`, `gitlab self-hosted -> gitlab.com + github`, o cualquier combinación definida en `[providers.<nombre>]`.
+`[[mirrors]]` pipelines are **direction-agnostic**: mirror from GitHub to GitLab, from self-hosted GitLab to GitLab.com + GitHub, or any combination defined under `[providers.<name>]`.
 
 ```toml
 [defaults]
-cache_dir = "~/.cache/mygit/mirrors"
 workers = 4
 git_timeout_sec = 300
 http_timeout_sec = 30
+# Optional persistent bare cache (omit for isolated temp directories per run)
+# cache_dir = "~/.cache/mygit/mirrors"
 
 [safety]
 read_only = false
@@ -60,8 +61,8 @@ secret_path_globs = [".env", ".env.*", "*.pem", "*.key", "id_rsa", "id_ed25519"]
 
 [providers.gitlab_home]
 type = "gitlab"
-base_url = "https://git.midominio.com"
-git_host = "git.midominio.com"
+base_url = "https://git.example.internal"
+git_host = "git.example.internal"
 ssh_port = 22
 namespace = "sinfallas"
 token_env = "MYGIT_GITLAB_HOME_TOKEN"
@@ -74,7 +75,7 @@ username = "sinfallas"
 token_env = "MYGIT_GITHUB_TOKEN"
 
 [[mirrors]]
-name = "selfhosted-a-github"
+name = "selfhosted-to-github"
 source = "gitlab_home"
 targets = ["github"]
 include_private = true
@@ -84,38 +85,51 @@ create_missing = true
 prune = false
 ```
 
-## Comandos principales
+## Command Reference
 
-### Flujo diario y mantenimiento
-| Comando | Descripción |
+### Daily Workflows & Maintenance
+| Command | Description |
 | :--- | :--- |
-| `mygit up [msj]` / `up-all [msj]` | Valida cambios y guardrails `[safety]`, commitea y empuja (`--sign`, `--tags`, `--all-remotes`, `--dry-run`, `--allow-risky`). |
-| `mygit sup [msj]` / `sup-all [msj]` | Alias firmado con GPG (`-S`) de `up` / `up-all`. |
-| `mygit refresh` / `refresh-all` | Ejecuta `git fetch --all --tags --prune` y `git pull --rebase --autostash`. |
-| `mygit unlock` / `unlock-all` | Elimina exclusivamente archivos `*.lock` dentro de `.git/` sin tocar lockfiles del proyecto. |
-| `mygit reset-soft` / `reset-hard --yes` | Retrocede `HEAD~1` (en `hard` exige confirmación o `--yes`). |
-| `mygit config Nombre Apellido correo` | Configura identidad Git (`--local` opcional). |
-| `mygit sconfig <KEY_ID>` | Activa firma GPG (`--local` opcional). |
+| `mygit up [msg]` / `up-all [msg]` | Runs `[safety]` checks, commits only when dirty, and pushes (`--sign`, `--tags`, `--all-remotes`, `--dry-run`, `--allow-risky`, `--quiet-ok`). |
+| `mygit sup [msg]` / `sup-all [msg]` | GPG-signed (`-S`) alias of `up` / `up-all`. |
+| `mygit refresh` / `refresh-all` | Runs `git fetch --all --tags --prune` and `git pull --rebase --autostash` (`--dry-run`, `--quiet-ok`). |
+| `mygit unlock` / `unlock-all` | Deletes stale `*.lock` files strictly inside `.git/` (never touches working-tree lockfiles). |
+| `mygit reset-soft` / `reset-hard --yes` | Resets `HEAD~1` (`reset-hard` requires confirmation or `--yes`). |
+| `mygit config First Last email` | Configures Git `user.name` and `user.email` (`--local` optional). |
+| `mygit sconfig <KEY_ID>` | Enables GPG commit signing (`--local` optional). |
 
-### Worktrees (entornos paralelos)
-| Comando | Descripción |
+### Parallel Worktrees
+| Command | Description |
 | :--- | :--- |
-| `mygit wt create <rama> [--base main] [--path auto]` | Crea rama si falta y añade worktree devolviendo su ruta absoluta. |
-| `mygit wt clean [--merged] [--dry-run]` | Poda worktrees huérfanos o fusionados omitiendo los que tengan cambios (`DIRTY_SKIPPED`). |
-| `mygit wt list` / `wt-list`, `wt add` / `wt-add`, `wt rm` / `wt-rm` | Listado, creación y borrado de worktrees (compatibles con v1.4). |
+| `mygit wt create <branch> [--base main] [--path auto]` | Creates branch if missing and attaches a worktree, returning its absolute path. |
+| `mygit wt clean [--merged] [--dry-run]` | Prunes orphaned/merged secondary worktrees while skipping dirty ones (`DIRTY_SKIPPED`). |
+| `mygit wt list` / `wt-list`, `wt add` / `wt-add`, `wt rm` / `wt-rm` | Lists, adds, and removes worktrees (v1.4-compatible aliases). |
 
-### Multi-remoto y mirroring
-| Comando | Descripción |
+### Multi-Remote & Mirroring
+| Command | Description |
 | :--- | :--- |
-| `mygit push [--all-remotes \| --remotes a,b] [--tags] [--retry-failed]` | Empuja a múltiples remotos reportando estado/duración y permitiendo reintentar solo los fallidos. |
-| `mygit remotes sync [--providers a,b] [--dry-run] [--force]` | Alinea remotos SSH del repositorio actual con `config.toml`. |
-| `mygit mirror status [pipeline] [--repo X]` | Auditoría de solo lectura (`IN_SYNC`, `OUT_OF_DATE`, `MISSING_IN_TARGET`, `EMPTY_SOURCE`). |
-| `mygit mirror sync [pipeline] [--repo X] [--dry-run] [--prune]` | Crea repos faltantes en destino y sincroniza `refs/heads/*` + `refs/tags/*` excluyendo `refs/pull/*` y `refs/merge-requests/*`. |
+| `mygit push [--all-remotes \| --remotes a,b] [--tags] [--retry-failed] [--quiet-ok]` | Pushes to multiple remotes, persisting failures for selective retries. |
+| `mygit remotes sync [--providers a,b] [--dry-run] [--force]` | Aligns local SSH remotes with `config.toml` without overwriting conflicts unless `--force` is passed. |
+| `mygit mirror status [pipeline] [--repo X]` | Read-only drift audit (`IN_SYNC`, `OUT_OF_DATE`, `MISSING_IN_TARGET`, `EMPTY_SOURCE`). |
+| `mygit mirror sync [pipeline] [--repo X] [--dry-run] [--prune] [--cache-dir PATH] [--quiet-ok]` | Uses isolated per-run bare directories by default (safe for unrestricted parallel runs), creates missing targets preserving visibility, and pushes explicit `refs/heads/*` + `refs/tags/*` excluding `refs/pull/*` and `refs/merge-requests/*`. |
 
-### Capacidades para agentes de IA y automatización
-- **`--json` universal:** Todos los subcomandos devuelven un envelope estable (`schema_version`, `command`, `ok`, `exit_code`, `data`, `errors`, `hints`).
-- **Códigos de salida semánticos:** `0` éxito, `1` error genérico, `2` uso/configuración, `3` bloqueo `flock`, `4` auth/SSH/API, `5` fallo parcial, `6` bloqueado por guardrail/confirmación.
-- **No-TTY fail-fast:** Sin terminal interactiva inyecta `GIT_TERMINAL_PROMPT=0` y SSH `BatchMode=yes`, abortando con código `6` si falta `--yes`.
-- **`mygit context --json`:** Snapshot compacto (`<= 4 KB`) con rama, `HEAD`, estado `dirty`/`ahead`/`behind`, remotos, worktrees, stashes y locks en `.git/`.
-- **`mygit capabilities --json`:** Autodescubrimiento de comandos, flags, códigos de salida y política `[safety]`.
-- **Modo solo lectura:** `MYGIT_READ_ONLY=1` o `safety.read_only = true` bloquea toda operación mutadora con código `6`.
+### Token-Efficient AI Agent Features
+| Command / Flag | Description |
+| :--- | :--- |
+| `--json` / `--pretty` | Universal minified JSON envelope (`schema_version`, `command`, `ok`, `exit_code`, `data`) omitting empty `errors`/`hints` to cut LLM token overhead; pass `--pretty` for indented output. |
+| `--quiet-ok` | Pass-Quiet / Fail-Verbose mode on mutating commands: minimal summary on success, full diagnostics on failure. |
+| `mygit context [--recent N] [--with-diff-stat] --json` | Single-call compact snapshot (`<= 4 KB`) replacing 5–6 separate `git` commands. |
+| `mygit diff-summary [--base REF] [--staged] [--max-bytes 4096] --json` | File `+ins/-del` counts + hunk headers (`@@ ... @@`) excluding lockfiles and binaries under a strict byte cap. |
+| `mygit log-compact [-n 10] [--since REF] [--max-bytes 2048] --json` | Single-line `sha7\|YYYY-MM-DD\|author\|subject` log under a strict byte cap. |
+| `mygit capabilities --json` | Machine-readable discovery of commands, flags, exit codes, and active `[safety]` policy. |
+| Guardrails & Non-TTY Fail-Fast | Automatically injects `GIT_TERMINAL_PROMPT=0` and SSH `BatchMode=yes` when non-interactive; `MYGIT_READ_ONLY=1` blocks all mutations with exit code `6`. |
+
+### Semantic Exit Codes
+| Code | Meaning |
+| :---: | :--- |
+| `0` | Success |
+| `1` | Generic or unexpected error |
+| `2` | Invalid usage or configuration error |
+| `4` | Authentication, SSH, network, or API error |
+| `5` | Partial failure in batch operation |
+| `6` | Blocked by safety guardrail or missing confirmation |

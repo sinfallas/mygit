@@ -1,4 +1,4 @@
-"""Conector REST v3 para GitHub y GitHub Enterprise (REQ-008, REQ-010)."""
+"""GitHub and GitHub Enterprise REST v3 connector (REQ-008, REQ-010)."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ _DEFAULT_GH_API = "https://api.github.com"
 
 
 class GitHubProvider(ProviderClient):
-    """Cliente de API GitHub REST v3 con soporte de base_url configurable."""
+    """GitHub REST v3 API client with configurable base_url."""
 
     def __init__(self, config: ProviderConfig, timeout_sec: int = 30) -> None:
         super().__init__(config, timeout_sec)
@@ -79,7 +79,7 @@ class GitHubProvider(ProviderClient):
         )
 
     def check_auth(self) -> dict[str, Any]:
-        """Verifica token consultando GET /user."""
+        """Verify token by querying GET /user."""
         data, _ = self._request("GET", f"{self._api_base}/user")
         return {"login": str(data.get("login", "")), "provider": self.config.name}
 
@@ -89,7 +89,7 @@ class GitHubProvider(ProviderClient):
         return match.group(1) if match else None
 
     def list_repos(self) -> list[RepoInfo]:
-        """Lista repositorios paginados del namespace configurado (REQ-008)."""
+        """List paginated repositories for the configured namespace (REQ-008)."""
         url: str | None = (
             f"{self._api_base}/user/repos"
             "?per_page=100&affiliation=owner,organization_member&sort=full_name"
@@ -106,7 +106,7 @@ class GitHubProvider(ProviderClient):
         return repos
 
     def get_repo(self, name: str) -> RepoInfo | None:
-        """Obtiene metadatos de un repositorio o None si responde 404."""
+        """Fetch repository metadata or return None on 404."""
         token = resolve_token(self.config)
         owner = quote(self.config.namespace, safe="")
         repo_q = quote(name, safe="")
@@ -129,7 +129,7 @@ class GitHubProvider(ProviderClient):
     def create_repo(
         self, name: str, *, private: bool, description: str = ""
     ) -> RepoInfo:
-        """Crea un repositorio en el usuario u organización configurada (REQ-010)."""
+        """Create a repository under the configured user or organization (REQ-010)."""
         auth = self.check_auth()
         is_personal = auth["login"].lower() == self.config.namespace.lower()
         endpoint = (

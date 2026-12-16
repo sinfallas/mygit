@@ -1,4 +1,4 @@
-"""mygit v2: CLI en Python stdlib para Git diario, multi-remoto y mirroring."""
+"""mygit v2: pure Python stdlib CLI for Git automation, mirroring, and AI agents."""
 
 from __future__ import annotations
 

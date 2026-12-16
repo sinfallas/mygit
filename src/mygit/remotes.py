@@ -1,4 +1,4 @@
-"""Push multi-remoto con reintento selectivo y alineación de remotos (REQ-006, REQ-007)."""
+"""Multi-remote push with selective retry and SSH remote sync (REQ-006, REQ-007)."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from mygit.git_runner import (
 
 @dataclass(frozen=True)
 class PushOptions:
-    """Opciones para empuje multi-remoto (REQ-006)."""
+    """Options for multi-remote push (REQ-006)."""
 
     all_remotes: bool = False
     remotes: tuple[str, ...] = ()
@@ -35,7 +35,7 @@ class PushOptions:
 
 @dataclass(frozen=True)
 class RemoteSyncOptions:
-    """Opciones para alinear remotos SSH locales (REQ-007)."""
+    """Options for aligning local SSH remotes (REQ-007)."""
 
     providers: tuple[str, ...] = ()
     dry_run: bool = False
@@ -66,7 +66,7 @@ def _save_failed_remotes(state_file: Path, failed: list[str]) -> None:
     if not failed:
         state_file.unlink(missing_ok=True)
         return
-    payload = json.dumps({"failed_remotes": failed}, indent=2)
+    payload = json.dumps({"failed_remotes": failed}, separators=(",", ":"))
     fd = os.open(str(state_file), os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(payload)
@@ -78,7 +78,7 @@ def _validate_requested_remotes(
     missing = [r for r in requested if r not in available]
     if missing:
         raise ConfigError(
-            f"Remotos no configurados en el repositorio: {', '.join(missing)}."
+            f"Remotes not configured in repository: {', '.join(missing)}."
         )
     return list(requested)
 
@@ -178,9 +178,9 @@ def _summarize_push_results(
 
 
 def push_repository(repo: Path, options: PushOptions) -> dict[str, Any]:
-    """Empuja a múltiples remotos registrando éxitos y fallos (REQ-006)."""
+    """Push to one or more remotes recording per-remote status (REQ-006)."""
     if not is_git_repo(repo):
-        raise ConfigError(f"El directorio no es un repositorio Git válido: {repo}")
+        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
     available = list_remotes(repo)
     state_file = _state_file_for_repo(repo, options.state_dir)
     selected = _select_remotes(available, options, state_file)
@@ -206,9 +206,7 @@ def _select_providers(
         return list(config.providers.values())
     missing = sorted(set(names) - set(config.providers))
     if missing:
-        raise ConfigError(
-            f"Proveedores desconocidos en --providers: {', '.join(missing)}."
-        )
+        raise ConfigError(f"Unknown providers in --providers: {', '.join(missing)}.")
     return [config.providers[name] for name in names]
 
 
@@ -262,9 +260,9 @@ def _count_conflicts(actions: list[dict[str, Any]]) -> int:
 def sync_local_remotes(
     repo: Path, config: AppConfig, options: RemoteSyncOptions
 ) -> dict[str, Any]:
-    """Alinea los remotos SSH del repo actual según config.toml (REQ-007)."""
+    """Align local repository SSH remotes with config.toml (REQ-007)."""
     if not is_git_repo(repo):
-        raise ConfigError(f"El directorio no es un repositorio Git válido: {repo}")
+        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
     providers = _select_providers(config, options.providers)
     existing = list_remotes(repo)
     actions = [_sync_one_remote(repo, prov, existing, options) for prov in providers]

@@ -1,4 +1,4 @@
-"""Pruebas unitarias de conectores GitHub/GitLab, motor mirror y CLI."""
+"""Unit tests for GitHub/GitLab connectors, mirror engine, and CLI."""
 
 from __future__ import annotations
 
@@ -187,7 +187,7 @@ def mock_forge() -> Iterator[tuple[_MockForgeState, str]]:
 def test_req_008_req_010_github_and_gitlab_providers(
     mock_forge: tuple[_MockForgeState, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-008, REQ-010: Paginación Link/X-Next-Page, filtros, creación y manejo de 401."""
+    """REQ-008, REQ-010: Link/X-Next-Page pagination, filters, creation, and 401 redaction."""
     state, base = mock_forge
     gh_tok = "ghp" + "_" + "mocktoken1234567890abcd"
     gl_tok = "glpat" + "-" + "mocktoken1234567890"
@@ -234,7 +234,6 @@ def test_req_008_req_010_github_and_gitlab_providers(
     created_gh = gh.create_repo("repo-c", private=True, description="desc")
     assert created_gh.private is True
 
-    # GitLab paginación X-Next-Page + creación con namespace_id
     state.gl_repos = [
         {
             "name": "proj-1",
@@ -272,11 +271,9 @@ def test_req_008_req_010_github_and_gitlab_providers(
     assert created_gl.private is False
     assert state.created_gl[0]["namespace_id"] == 42
 
-    # Grupo GitLab
     state.gl_group_mode = True
     assert len(gl.list_repos()) == 3
 
-    # Filtros declarativos
     pipe = MirrorPipelineConfig(
         name="p",
         source="github",
@@ -289,14 +286,12 @@ def test_req_008_req_010_github_and_gitlab_providers(
     )
     assert [r.name for r in filter_repos(gh_list, pipe)] == ["repo-a"]
 
-    # Error 401 redactado
     state.fail_auth = True
     with pytest.raises(AuthNetworkError) as auth_exc:
         gh.check_auth()
     assert auth_exc.value.code == ExitCode.AUTH_OR_NETWORK
     assert gh_tok not in auth_exc.value.message
 
-    # Generic SSH
     ssh_prov = create_provider_client(
         ProviderConfig(
             name="lp", provider_type="generic-ssh", git_host="lp", namespace="u"
@@ -347,7 +342,6 @@ def _make_mirror_config(tmp_path: Path, *, read_only: bool = False) -> AppConfig
         tmp_path / "mirror.toml",
         f"""
 [defaults]
-cache_dir = "{tmp_path / "cache"}"
 workers = 1
 
 [safety]
@@ -378,13 +372,12 @@ prune = false
 def test_req_009_req_010_req_011_req_012_mirror_status_and_sync(
     tmp_path: Path,
 ) -> None:
-    """REQ-009..REQ-012, REQ-017: Auditoría, creación, refspecs sin refs/pull/*, prune protegido y fallos parciales."""
+    """REQ-009..REQ-012, REQ-017: Read-only status, isolated temp bare dir, clean refspecs, prune guard."""
     src_bare = init_bare_repo(tmp_path / "src-app.git")
     work = init_local_repo(tmp_path / "work", origin=src_bare)
     git(work, "tag", "v1.0.0")
     git(work, "push", "origin", "--tags")
     head_sha = git(work, "rev-parse", "HEAD")
-    # Inyectamos ref interno de PR en origen para comprobar que NO se empuja (REQ-011)
     git(src_bare, "update-ref", "refs/pull/42/head", head_sha)
 
     empty_bare = init_bare_repo(tmp_path / "src-empty.git")
@@ -403,18 +396,13 @@ def test_req_009_req_010_req_011_req_012_mirror_status_and_sync(
         bare = init_bare_repo(tmp_path / f"dst-{name}.git")
         return RepoInfo(name, f"u/{name}", str(bare), private=private, description=desc)
 
-    clients = {
-        "src": _FakeClient(_make_mirror_config(tmp_path).providers["src"], src_repos),
-        "dst": _FakeClient(
-            _make_mirror_config(tmp_path).providers["dst"],
-            dst_repos,
-            on_create=_create_dst,
-        ),
-    }
     cfg = _make_mirror_config(tmp_path)
+    clients = {
+        "src": _FakeClient(cfg.providers["src"], src_repos),
+        "dst": _FakeClient(cfg.providers["dst"], dst_repos, on_create=_create_dst),
+    }
     factory = lambda prov, _t: clients[prov.name]  # noqa: E731
 
-    # 1. mirror status antes de sincronizar (REQ-009)
     st1 = mirror_status(
         cfg, MirrorStatusOptions(pipeline_name="main-mirror"), client_factory=factory
     )
@@ -423,7 +411,6 @@ def test_req_009_req_010_req_011_req_012_mirror_status_and_sync(
     assert by_repo["empty"] == "EMPTY_SOURCE"
     assert by_repo["broken"] == "ERROR"
 
-    # 2. mirror sync --dry-run reporta WOULD_CREATE sin crear destino (REQ-010)
     dry = mirror_sync(
         cfg,
         MirrorSyncOptions(pipeline_name="main-mirror", repo_filter="app", dry_run=True),
@@ -432,11 +419,9 @@ def test_req_009_req_010_req_011_req_012_mirror_status_and_sync(
     assert dry["results"][0]["status"] == "WOULD_CREATE"
     assert "app" not in dst_repos
 
-    # 3. mirror sync real (crea destino, excluye refs/pull/*, aísla fallo de 'broken') (REQ-010..012)
+    # Default lock-free sync uses isolated temp directory per run
     synced = mirror_sync(
-        cfg,
-        MirrorSyncOptions(pipeline_name="main-mirror", lock_dir=tmp_path / "locks"),
-        client_factory=factory,
+        cfg, MirrorSyncOptions(pipeline_name="main-mirror"), client_factory=factory
     )
     assert synced["exit_code"] == int(ExitCode.PARTIAL_FAILURE)
     assert synced["summary"]["synced"] == 1
@@ -448,7 +433,6 @@ def test_req_009_req_010_req_011_req_012_mirror_status_and_sync(
     assert "refs/tags/v1.0.0" in dst_refs
     assert "refs/pull/42/head" not in dst_refs
 
-    # 4. mirror status ahora marca IN_SYNC
     st2 = mirror_status(
         cfg,
         MirrorStatusOptions(pipeline_name="main-mirror", repo_filter="app"),
@@ -456,10 +440,8 @@ def test_req_009_req_010_req_011_req_012_mirror_status_and_sync(
     )
     assert st2["pipelines"][0]["entries"][0]["status"] == "IN_SYNC"
 
-    # 5. --prune sobre rama protegida en destino bloqueado con código 6 (REQ-017)
-    git(Path(dst_repos["app"].ssh_url), "branch", "extra")
-    # Simulamos que main solo existe en destino y no en origen para probar bloqueo
-    git(src_bare, "checkout" if False else "branch", "other", head_sha)
+    # --prune on protected branch blocked with exit code 6
+    git(src_bare, "branch", "other", head_sha)
     git(src_bare, "symbolic-ref", "HEAD", "refs/heads/other")
     git(src_bare, "branch", "-D", "main")
     pruned_blocked = mirror_sync(
@@ -469,40 +451,42 @@ def test_req_009_req_010_req_011_req_012_mirror_status_and_sync(
             repo_filter="app",
             prune=True,
             allow_protected=False,
-            lock_dir=tmp_path / "locks",
         ),
         client_factory=factory,
     )
     assert pruned_blocked["exit_code"] == int(ExitCode.GUARDRAIL_BLOCKED)
 
-    # 6. read_only bloquea mirror sync (REQ-017)
     ro_cfg = _make_mirror_config(tmp_path, read_only=True)
     with pytest.raises(GuardrailError) as ro_exc:
         mirror_sync(ro_cfg, MirrorSyncOptions(), client_factory=factory)
     assert ro_exc.value.code == ExitCode.GUARDRAIL_BLOCKED
 
 
-def test_req_014_req_015_cli_entrypoints_and_json_envelope(
+def test_req_014_req_015_req_019_cli_entrypoints_and_json_envelope(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """REQ-014, REQ-015, REQ-016: Ayuda rápida <= 2s, --json universal y subcomandos CLI."""
+    """REQ-014, REQ-015, REQ-016, REQ-019: Fast English help <= 2s, minified --json, --pretty, --quiet-ok."""
     started = time.monotonic()
     assert run_cli([]) == 0
     assert (time.monotonic() - started) <= 2.0
-    assert "usage: mygit" in capsys.readouterr().out
+    help_text = capsys.readouterr().out
+    assert "usage: mygit" in help_text
+    assert "diff-summary" in help_text
 
-    # Error de uso en modo --json -> código 2
-    assert run_cli(["--json", "comando-inexistente"]) == 2
-    err_payload = json.loads(capsys.readouterr().out)
+    assert run_cli(["--json", "unknown-cmd"]) == 2
+    err_raw = capsys.readouterr().out
+    assert "\n" not in err_raw.strip()
+    err_payload = json.loads(err_raw)
     assert err_payload["ok"] is False
     assert err_payload["exit_code"] == 2
 
-    # capabilities --json
     assert run_cli(["capabilities", "--json"]) == 0
-    caps = json.loads(capsys.readouterr().out)
-    assert caps["data"]["version"] == "2.0.0"
+    caps_min = capsys.readouterr().out
+    assert run_cli(["capabilities", "--json", "--pretty"]) == 0
+    caps_pretty = capsys.readouterr().out
+    assert len(caps_min) < len(caps_pretty)
+    assert json.loads(caps_min)["data"]["version"] == "2.0.0"
 
-    # init + doctor + context + wt + unlock + up + push + remotes sync vía CLI
     cfg_path = tmp_path / "cli-config.toml"
     assert run_cli(["init", "--config", str(cfg_path), "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["ok"] is True
@@ -510,20 +494,25 @@ def test_req_014_req_015_cli_entrypoints_and_json_envelope(
     bare = init_bare_repo(tmp_path / "cli-origin.git")
     repo = init_local_repo(tmp_path / "cli-repo", origin=bare)
 
-    assert run_cli(["context", "--json"], cwd=repo) == 0
-    assert json.loads(capsys.readouterr().out)["data"]["branch"] == "main"
+    assert (
+        run_cli(["context", "--recent", "2", "--with-diff-stat", "--json"], cwd=repo)
+        == 0
+    )
+    ctx_out = json.loads(capsys.readouterr().out)["data"]
+    assert ctx_out["branch"] == "main"
+    assert len(ctx_out["recent"]) == 1
 
-    assert run_cli(["up", "--dry-run", "--json"], cwd=repo) == 0
+    assert run_cli(["up", "--dry-run", "--quiet-ok", "--json"], cwd=repo) == 0
     assert json.loads(capsys.readouterr().out)["data"]["status"] == "skipped_clean"
 
-    assert run_cli(["refresh", "--dry-run", "--json"], cwd=repo) == 0
-    assert json.loads(capsys.readouterr().out)["data"]["status"] == "would_refresh"
+    assert run_cli(["refresh", "--dry-run", "--quiet-ok", "--json"], cwd=repo) == 0
+    assert json.loads(capsys.readouterr().out)["data"] == {"status": "ok"}
 
     assert run_cli(["unlock", "--dry-run", "--json"], cwd=repo) == 0
     assert json.loads(capsys.readouterr().out)["data"]["status"] == "would_unlock"
 
-    assert run_cli(["push", "--dry-run", "--json"], cwd=repo) == 0
-    assert json.loads(capsys.readouterr().out)["ok"] is True
+    assert run_cli(["push", "--dry-run", "--quiet-ok", "--json"], cwd=repo) == 0
+    assert json.loads(capsys.readouterr().out)["data"]["succeeded"] == 1
 
     assert run_cli(["wt", "list", "--json"], cwd=repo) == 0
     assert len(json.loads(capsys.readouterr().out)["data"]["worktrees"]) == 1

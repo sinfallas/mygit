@@ -1,4 +1,4 @@
-"""Proveedor genérico SSH sin API REST (p. ej. Launchpad o servidor SSH propio)."""
+"""Generic SSH-only provider without a REST API (e.g., Launchpad or custom SSH host)."""
 
 from __future__ import annotations
 
@@ -10,25 +10,25 @@ from mygit.providers.base import ProviderClient, RepoInfo
 
 
 class GenericSSHProvider(ProviderClient):
-    """Proveedor de transporte SSH puro sin catálogo API."""
+    """Pure SSH transport provider without REST catalog operations."""
 
     @property
     def supports_api(self) -> bool:
-        """No dispone de API REST."""
+        """No REST API available."""
         return False
 
     def check_auth(self) -> dict[str, Any]:
-        """Informa que el proveedor no usa API REST."""
+        """Report skipped API check for generic-ssh."""
         return {"status": "SKIPPED", "provider": self.config.name}
 
     def list_repos(self) -> list[RepoInfo]:
-        """Rechaza listado API porque el proveedor es solo SSH."""
+        """Reject API listing for SSH-only provider."""
         raise ConfigError(
-            f"Proveedor '{self.config.name}' (generic-ssh) no soporta listado API."
+            f"Provider '{self.config.name}' (generic-ssh) does not support API listing."
         )
 
     def get_repo(self, name: str) -> RepoInfo | None:
-        """Devuelve descriptor SSH determinista para un repositorio."""
+        """Return deterministic SSH descriptor for a repository."""
         return RepoInfo(
             name=name,
             full_path=f"{self.config.namespace}/{name}",
@@ -39,7 +39,7 @@ class GenericSSHProvider(ProviderClient):
     def create_repo(
         self, name: str, *, private: bool, description: str = ""
     ) -> RepoInfo:
-        """Rechaza creación automática porque el proveedor es solo SSH."""
+        """Reject automatic creation for SSH-only provider."""
         raise ConfigError(
-            f"Proveedor '{self.config.name}' (generic-ssh) no soporta creación API."
+            f"Provider '{self.config.name}' (generic-ssh) does not support API creation."
         )

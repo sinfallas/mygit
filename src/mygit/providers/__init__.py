@@ -1,4 +1,4 @@
-"""Fábrica de conectores de proveedores Git (GitHub, GitLab y generic-ssh)."""
+"""Git forge provider client factory (GitHub, GitLab, generic-ssh)."""
 
 from __future__ import annotations
 
@@ -13,14 +13,14 @@ from mygit.providers.gitlab import GitLabProvider
 def create_provider_client(
     config: ProviderConfig, timeout_sec: int = 30
 ) -> ProviderClient:
-    """Instancia el cliente concreto correspondiente al tipo de proveedor."""
+    """Instantiate the concrete provider client for the given provider type."""
     if config.provider_type == "github":
         return GitHubProvider(config, timeout_sec=timeout_sec)
     if config.provider_type == "gitlab":
         return GitLabProvider(config, timeout_sec=timeout_sec)
     if config.provider_type == "generic-ssh":
         return GenericSSHProvider(config, timeout_sec=timeout_sec)
-    raise ConfigError(f"Tipo de proveedor no soportado: {config.provider_type}")
+    raise ConfigError(f"Unsupported provider type: {config.provider_type}")
 
 
 __all__ = [

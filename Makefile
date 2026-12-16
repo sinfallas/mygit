@@ -9,7 +9,7 @@ QA_OFFLINE ?= 1
 export QA_UID QA_GID QA_OFFLINE
 
 qa-lint:
-	@echo "🔍 [11X] Ejecutando Ruff, Mypy --strict, Radon CC/MI Grado A y Bandit SAST..."
+	@echo "🔍 [11X] Running Ruff, Mypy --strict, Radon Grade A CC/MI, and Bandit SAST..."
 	@[ ! -x ./scripts/verificar-secretos.sh ] || ./scripts/verificar-secretos.sh
 	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" $(SERVICE_NAME) bash -euo pipefail -c '\
 		ruff check src/ tests/ && \
@@ -20,23 +20,23 @@ qa-lint:
 		bandit -c pyproject.toml -q -r src/'
 
 qa-unit:
-	@echo "🧪 [11X] Ejecutando Pruebas Unitarias y Cobertura >= 95% (Pytest + coverage.xml)..."
+	@echo "🧪 [11X] Running Unit Tests and Branch Coverage >= 95% (Pytest + coverage.xml)..."
 	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" -e COVERAGE_FILE=/tmp/.coverage -e PYTHONPATH=/app/src $(SERVICE_NAME) bash -euo pipefail -c '\
 		pytest -q --tb=short -o cache_dir=/tmp/pytest-cache -m "not integration" --cov-report=xml:coverage.xml --cov-report=term-missing:skip-covered'
 
 qa-integration:
-	@echo "🧪 [11X] Ejecutando Pruebas de Integración locales (repos Git bare + mock HTTP)..."
+	@echo "🧪 [11X] Running Local Integration Tests (bare Git repos + local HTTP mock)..."
 	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" -e COVERAGE_FILE=/tmp/.coverage -e PYTHONPATH=/app/src $(SERVICE_NAME) bash -euo pipefail -c '\
 		pytest -q --tb=short -o cache_dir=/tmp/pytest-cache -m "integration" --no-cov'
 
 qa-ci: qa-lint qa-unit qa-integration
-	@echo "✅ [11X] Paridad Pre-Push 1:1 con CI (lint + unit + integration) certificada."
+	@echo "✅ [11X] Local Pre-Commit QA Parity (lint + unit + integration) passed."
 
 certify:
-	@if [ -x ./.agents/scripts/certify_task_completion.sh ]; then ./.agents/scripts/certify_task_completion.sh; else echo "⚠️ [SKIPPED] certify_task_completion.sh no instalado."; fi
+	@if [ -x ./.agents/scripts/certify_task_completion.sh ]; then ./.agents/scripts/certify_task_completion.sh; else echo "⚠️ [SKIPPED] certify_task_completion.sh not installed."; fi
 
 qa-all: qa-ci
-	@echo "✅ Pipeline QA Python Standalone completado."
+	@echo "✅ Standalone Python QA pipeline completed."
 
 clean-cache:
 	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" down --remove-orphans >/dev/null 2>&1 || true

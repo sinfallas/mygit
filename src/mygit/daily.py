@@ -1,4 +1,4 @@
-"""Operaciones diarias de Git, mantenimiento seguro y worktrees (REQ-004, REQ-005, REQ-018)."""
+"""Daily Git operations, safe maintenance, and parallel worktrees (REQ-004, REQ-005, REQ-018)."""
 
 from __future__ import annotations
 
@@ -23,9 +23,9 @@ from mygit.safety import enforce_pre_commit_safety, ensure_confirmed
 
 @dataclass(frozen=True)
 class UpOptions:
-    """Opciones para el flujo diario up/sup (REQ-004)."""
+    """Options for the daily up/sup commit-and-push workflow (REQ-004)."""
 
-    message: str = "Actualizacion automatica"
+    message: str = "Automated update"
     sign: bool = False
     tags: bool = False
     all_remotes: bool = False
@@ -78,9 +78,9 @@ def _commit_and_push_up(repo: Path, options: UpOptions) -> dict[str, Any]:
 def run_up_single(
     repo: Path, safety: SafetyConfig, options: UpOptions
 ) -> dict[str, Any]:
-    """Ejecuta validación, commit opcional y push en un repositorio (REQ-004)."""
+    """Validate, optionally commit, and push changes in one repository (REQ-004)."""
     if not is_git_repo(repo):
-        raise ConfigError(f"El directorio no es un repositorio Git válido: {repo}")
+        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
     if not _has_changes(repo):
         return {
             "repo": str(repo.resolve()),
@@ -96,9 +96,9 @@ def run_up_single(
 def run_refresh_single(
     repo: Path, *, dry_run: bool = False, timeout_sec: int = 300
 ) -> dict[str, Any]:
-    """Ejecuta fetch --all --tags --prune y pull --rebase --autostash (REQ-004)."""
+    """Run fetch --all --tags --prune followed by pull --rebase --autostash (REQ-004)."""
     if not is_git_repo(repo):
-        raise ConfigError(f"El directorio no es un repositorio Git válido: {repo}")
+        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
     if dry_run:
         return {
             "repo": str(repo.resolve()),
@@ -122,9 +122,9 @@ def _list_git_lock_files(git_dir: Path) -> list[Path]:
 
 
 def run_unlock_single(repo: Path, *, dry_run: bool = False) -> dict[str, Any]:
-    """Elimina exclusivamente archivos *.lock dentro de .git/ (REQ-005)."""
+    """Remove *.lock files strictly inside .git/ without touching worktree files (REQ-005)."""
     if not is_git_repo(repo):
-        raise ConfigError(f"El directorio no es un repositorio Git válido: {repo}")
+        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
     locks = _list_git_lock_files(repo / ".git")
     removed: list[str] = []
     for lock_path in locks:
@@ -160,7 +160,7 @@ def _run_batch_child(
 def run_batch_subdirs(
     parent: Path, handler: Callable[[Path], dict[str, Any]]
 ) -> dict[str, Any]:
-    """Itera subdirectorios Git aislando fallos sin abortar el lote (REQ-004)."""
+    """Iterate Git subdirectories isolating per-repo failures (REQ-004)."""
     entries: list[dict[str, Any]] = []
     failed = 0
     subdirs = sorted(p for p in parent.iterdir() if p.is_dir())
@@ -211,18 +211,18 @@ def _parse_worktree_block(block: str, index: int) -> dict[str, Any]:
 
 
 def wt_list(repo: Path) -> list[dict[str, Any]]:
-    """Lista worktrees del repositorio con metadatos estructurados (REQ-005)."""
+    """List linked worktrees with structured metadata (REQ-005)."""
     if not is_git_repo(repo):
-        raise ConfigError(f"El directorio no es un repositorio Git válido: {repo}")
+        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
     res = run_git_checked(["worktree", "list", "--porcelain"], GitRunOptions(cwd=repo))
     blocks = [b for b in res.stdout.strip().split("\n\n") if b.strip()]
     return [_parse_worktree_block(block, idx) for idx, block in enumerate(blocks)]
 
 
 def wt_add(repo: Path, target_path: Path, branch: str) -> dict[str, Any]:
-    """Alias compatible wt-add <ruta> <rama> (REQ-005)."""
+    """Legacy-compatible wt-add <path> <branch> helper (REQ-005)."""
     if not is_git_repo(repo):
-        raise ConfigError(f"El directorio no es un repositorio Git válido: {repo}")
+        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
     run_git_checked(
         ["worktree", "add", str(target_path), branch], GitRunOptions(cwd=repo)
     )
@@ -247,9 +247,9 @@ def _branch_exists(repo: Path, branch: str) -> bool:
 def wt_create(
     repo: Path, branch: str, *, base: str | None = None, path: str = "auto"
 ) -> dict[str, Any]:
-    """Crea un worktree (creando la rama si no existe) y devuelve ruta (REQ-018)."""
+    """Create a worktree (creating the branch if missing) and return its path (REQ-018)."""
     if not is_git_repo(repo):
-        raise ConfigError(f"El directorio no es un repositorio Git válido: {repo}")
+        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
     resolved_repo = repo.resolve()
     target = (
         resolved_repo.parent / f"{resolved_repo.name}-{_safe_branch_slug(branch)}"
@@ -274,9 +274,9 @@ def wt_create(
 
 
 def wt_rm(repo: Path, target_path: Path, *, force: bool = False) -> dict[str, Any]:
-    """Elimina un worktree de forma segura (REQ-005)."""
+    """Remove a worktree safely (REQ-005)."""
     if not is_git_repo(repo):
-        raise ConfigError(f"El directorio no es un repositorio Git válido: {repo}")
+        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
     cmd = ["worktree", "remove"]
     if force:
         cmd.append("--force")
@@ -333,9 +333,9 @@ def _collect_merged_clean_actions(repo: Path, *, dry_run: bool) -> list[dict[str
 def wt_clean(
     repo: Path, *, merged: bool = False, dry_run: bool = False
 ) -> dict[str, Any]:
-    """Poda worktrees huérfanos o fusionados omitiendo sucios (REQ-018)."""
+    """Prune orphaned or merged secondary worktrees while skipping dirty ones (REQ-018)."""
     if not is_git_repo(repo):
-        raise ConfigError(f"El directorio no es un repositorio Git válido: {repo}")
+        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
     prune_cmd = ["worktree", "prune", "--dry-run"] if dry_run else ["worktree", "prune"]
     prune_res = run_git_checked(prune_cmd, GitRunOptions(cwd=repo))
     actions = _collect_merged_clean_actions(repo, dry_run=dry_run) if merged else []
@@ -350,12 +350,12 @@ def wt_clean(
 def reset_revision(
     repo: Path, *, hard: bool, yes: bool = False, interactive: bool | None = None
 ) -> dict[str, Any]:
-    """Retrocede HEAD~1 en modo soft o hard con confirmación (REQ-005, REQ-015)."""
+    """Reset HEAD~1 in soft or hard mode with confirmation guardrail (REQ-005, REQ-015)."""
     if not is_git_repo(repo):
-        raise ConfigError(f"El directorio no es un repositorio Git válido: {repo}")
+        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
     if hard:
         ensure_confirmed(
-            "¿Confirmas git reset --hard HEAD~1 (descarta cambios locales)?",
+            "Confirm git reset --hard HEAD~1 (discards local changes)?",
             yes=yes,
             interactive=interactive,
         )
@@ -367,7 +367,7 @@ def reset_revision(
 def configure_identity(
     name: str, email: str, *, local_repo: Path | None = None
 ) -> dict[str, Any]:
-    """Configura user.name y user.email (global o local) (REQ-005)."""
+    """Configure Git user.name and user.email globally or locally (REQ-005)."""
     scope = ["--local"] if local_repo else ["--global"]
     opts = GitRunOptions(cwd=local_repo)
     run_git_checked(["config", *scope, "user.name", name], opts)
@@ -378,7 +378,7 @@ def configure_identity(
 def configure_signing(
     signing_key: str, *, local_repo: Path | None = None
 ) -> dict[str, Any]:
-    """Habilita commit.gpgsign y establece user.signingkey (REQ-005)."""
+    """Enable commit.gpgsign and set user.signingkey (REQ-005)."""
     scope = ["--local"] if local_repo else ["--global"]
     opts = GitRunOptions(cwd=local_repo)
     run_git_checked(["config", *scope, "commit.gpgsign", "true"], opts)
