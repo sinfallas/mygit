@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qa-11x.tecnoconsultores.net/schemas/qa-evidence.v1.schema.json",
+  "title": "QA-11X Ephemeral Execution Evidence (v1)",
+  "description": "Formal JSON Schema for .agents/.qa-evidence.json stage fingerprints and opt-in RED -> GREEN TDD stamps.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "stages"],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Immutable integer schema version discriminator for .qa-evidence.json."
+    },
+    "stages": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/stageStamp"
+      },
+      "description": "Map of passed ephemeral QA stages (e.g. lint, unit, migration, integration, ci, all) to dirty-tree fingerprints."
+    },
+    "red_verified": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/redStageStamp"
+      },
+      "description": "Optional map of verified expect_red TDD RED-phase stamps prior to GREEN transition."
+    }
+  },
+  "$defs": {
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "isoTimestamp": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 40,
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?(?:Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "stageStamp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fingerprint", "recorded_at"],
+      "properties": {
+        "fingerprint": {
+          "$ref": "#/$defs/sha256Hex"
+        },
+        "recorded_at": {
+          "$ref": "#/$defs/isoTimestamp"
+        }
+      }
+    },
+    "redStageStamp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fingerprint", "recorded_at", "failed_count"],
+      "properties": {
+        "fingerprint": {
+          "$ref": "#/$defs/sha256Hex"
+        },
+        "recorded_at": {
+          "$ref": "#/$defs/isoTimestamp"
+        },
+        "failed_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "head_sha": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    }
+  }
+}

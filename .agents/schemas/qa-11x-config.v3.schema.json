@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qa-11x.tecnoconsultores.net/schemas/qa-11x-config.v3.schema.json",
+  "title": "QA-11X Project Configuration (v3)",
+  "description": "Formal JSON Schema for .qa-11x.json v3 project configuration consumed by @sinfallas/mcp-qa-11x and ecosystem governance validators.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schemaVersion",
+    "tier",
+    "tierConfirmedByUser",
+    "lang",
+    "stacks",
+    "governanceDocs",
+    "ruleZeroEphemeralDocker"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 3,
+      "description": "Immutable integer schema version discriminator for .qa-11x.json v3."
+    },
+    "tier": {
+      "type": "string",
+      "enum": ["starter", "standard", "enterprise"],
+      "description": "Active QA-11X progressive adoption tier."
+    },
+    "tierConfirmedByUser": {
+      "type": "boolean",
+      "description": "Whether a human operator explicitly confirmed the repository tier."
+    },
+    "lang": {
+      "type": "string",
+      "enum": ["auto", "es", "en"],
+      "description": "Human-facing output language mode."
+    },
+    "stacks": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Detected or declared QA-11X stack identifiers."
+    },
+    "governanceDocs": {
+      "type": "object",
+      "propertyNames": {
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "type": "string",
+        "enum": ["enabled", "declined", "legacy_preserved"]
+      },
+      "description": "Per-file governance document onboarding decisions (strictly enabled | declined | legacy_preserved)."
+    },
+    "ruleZeroEphemeralDocker": {
+      "type": "boolean",
+      "const": true,
+      "description": "Mandatory Rule Zero enforcement flag requiring non-root ephemeral Docker execution."
+    },
+    "roadmapPolicy": {
+      "type": "string",
+      "enum": ["living", "cumulative"],
+      "description": "Roadmap lifecycle policy enforced by verify_roadmap_consistency.py."
+    },
+    "specsDir": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 180,
+      "pattern": "^(?:[A-Za-z0-9_][A-Za-z0-9._-]*|\\.[A-Za-z0-9_-][A-Za-z0-9._-]*)(?:/(?:[A-Za-z0-9_][A-Za-z0-9._-]*|\\.[A-Za-z0-9_-][A-Za-z0-9._-]*))*$",
+      "description": "Workspace-relative directory confining SDD/EARS feature specifications (SEC-PATH-01)."
+    },
+    "requireFeatureSpecs": {
+      "type": "boolean",
+      "description": "When true, FULL_11X production diffs without an approved spec_path fail certification."
+    },
+    "requireRedGreenEvidence": {
+      "type": "boolean",
+      "description": "Opt-in cryptographic TDD RED -> GREEN evidence gate."
+    },
+    "vibePrototypeDetected": {
+      "type": "boolean",
+      "description": "Whether an AI-generated prototype scaffold was detected during onboarding."
+    }
+  }
+}

@@ -1,0 +1,151 @@
+"""Conector REST v4 para GitLab.com y GitLab self-hosted (REQ-008, REQ-010)."""
+
+from __future__ import annotations
+
+from typing import Any
+from urllib.parse import quote
+
+from mygit.config import ProviderConfig, build_ssh_url, resolve_token
+from mygit.providers.base import (
+    HttpRequestSpec,
+    HttpResponse,
+    ProviderClient,
+    RepoInfo,
+    ensure_http_ok,
+    http_json_request,
+)
+
+_DEFAULT_GL_BASE = "https://gitlab.com"
+
+
+def _normalize_gitlab_api(base_url: str) -> str:
+    clean = (base_url or _DEFAULT_GL_BASE).rstrip("/")
+    return clean if clean.endswith("/api/v4") else f"{clean}/api/v4"
+
+
+class GitLabProvider(ProviderClient):
+    """Cliente REST v4 compatible con GitLab.com y servidores autohosteados."""
+
+    def __init__(self, config: ProviderConfig, timeout_sec: int = 30) -> None:
+        super().__init__(config, timeout_sec)
+        self._api_base = _normalize_gitlab_api(config.base_url)
+
+    def _raw_request(
+        self, method: str, url: str, payload: dict[str, Any] | None = None
+    ) -> tuple[HttpResponse, str]:
+        token = resolve_token(self.config)
+        resp = http_json_request(
+            HttpRequestSpec(
+                method=method,
+                url=url,
+                headers={"PRIVATE-TOKEN": token, "User-Agent": "mygit/2.0"},
+                payload=payload,
+                timeout_sec=self.timeout_sec,
+                verify_tls=self.config.verify_tls,
+                allow_insecure_http=self.config.allow_insecure_http,
+                secrets=(token,),
+            )
+        )
+        return resp, token
+
+    def _str_field(self, raw: dict[str, Any], key: str, fallback: str = "") -> str:
+        val = raw.get(key)
+        return str(val) if val else fallback
+
+    def _to_repo_info(self, raw: dict[str, Any]) -> RepoInfo:
+        path_slug = self._str_field(raw, "path", str(raw["name"]))
+        default_full = f"{self.config.namespace}/{path_slug}"
+        full_path = self._str_field(raw, "path_with_namespace", default_full)
+        ssh_url = self._str_field(
+            raw, "ssh_url_to_repo", build_ssh_url(self.config, full_path)
+        )
+        visibility = str(raw.get("visibility", "private")).lower()
+        return RepoInfo(
+            name=path_slug,
+            full_path=full_path,
+            ssh_url=ssh_url,
+            private=visibility != "public",
+            fork=bool(raw.get("forked_from_project")),
+            archived=bool(raw.get("archived", False)),
+            description=self._str_field(raw, "description"),
+            default_branch=self._str_field(raw, "default_branch"),
+            empty=bool(raw.get("empty_repo", False)),
+        )
+
+    def check_auth(self) -> dict[str, Any]:
+        """Verifica token consultando GET /user."""
+        resp, token = self._raw_request("GET", f"{self._api_base}/user")
+        data = ensure_http_ok(resp, provider_name=self.config.name, secrets=(token,))
+        return {"username": str(data.get("username", "")), "provider": self.config.name}
+
+    def _collect_paginated(self, base_endpoint: str) -> list[RepoInfo]:
+        repos: list[RepoInfo] = []
+        page = "1"
+        while page:
+            sep = "&" if "?" in base_endpoint else "?"
+            url = f"{base_endpoint}{sep}per_page=100&page={page}"
+            resp, token = self._raw_request("GET", url)
+            data = ensure_http_ok(
+                resp, provider_name=self.config.name, secrets=(token,)
+            )
+            repos.extend(self._to_repo_info(item) for item in data)
+            page = resp.headers.get("x-next-page", "").strip()
+        return repos
+
+    def list_repos(self) -> list[RepoInfo]:
+        """Lista proyectos de grupo/subgrupo o usuario con paginación X-Next-Page."""
+        encoded_ns = quote(self.config.namespace, safe="")
+        group_probe = f"{self._api_base}/groups/{encoded_ns}/projects?per_page=1&include_subgroups=false"
+        probe_resp, _ = self._raw_request("GET", group_probe)
+        if probe_resp.status == 200:
+            endpoint = (
+                f"{self._api_base}/groups/{encoded_ns}/projects?include_subgroups=false"
+            )
+            return self._collect_paginated(endpoint)
+        user_endpoint = f"{self._api_base}/users/{encoded_ns}/projects"
+        return self._collect_paginated(user_endpoint)
+
+    def get_repo(self, name: str) -> RepoInfo | None:
+        """Consulta un proyecto por path_with_namespace o None si 404."""
+        full = quote(f"{self.config.namespace}/{name}", safe="")
+        resp, token = self._raw_request("GET", f"{self._api_base}/projects/{full}")
+        if resp.status == 404:
+            return None
+        data = ensure_http_ok(resp, provider_name=self.config.name, secrets=(token,))
+        return self._to_repo_info(data)
+
+    def _resolve_namespace_id(self) -> int | None:
+        search = quote(self.config.namespace, safe="")
+        resp, token = self._raw_request(
+            "GET", f"{self._api_base}/namespaces?search={search}"
+        )
+        data = ensure_http_ok(resp, provider_name=self.config.name, secrets=(token,))
+        target = self.config.namespace.lower()
+        for entry in data:
+            if str(entry.get("full_path", "")).lower() == target:
+                return int(entry["id"])
+        return None
+
+    def create_repo(
+        self, name: str, *, private: bool, description: str = ""
+    ) -> RepoInfo:
+        """Crea un proyecto en GitLab respetando visibilidad y namespace (REQ-010)."""
+        payload: dict[str, Any] = {
+            "name": name,
+            "path": name,
+            "visibility": "private" if private else "public",
+            "description": description,
+        }
+        ns_id = self._resolve_namespace_id()
+        if ns_id is not None:
+            payload["namespace_id"] = ns_id
+        resp, token = self._raw_request(
+            "POST", f"{self._api_base}/projects", payload=payload
+        )
+        data = ensure_http_ok(
+            resp,
+            provider_name=self.config.name,
+            secrets=(token,),
+            ok_statuses=(200, 201),
+        )
+        return self._to_repo_info(data)

@@ -1,0 +1,303 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qa-11x.tecnoconsultores.net/schemas/sarif-profile.v1.schema.json",
+  "title": "QA-11X SARIF 2.1.0 Zero-Source Profile (v1)",
+  "description": "Canonical QA-11X SARIF 2.1.0 cross-repo profile codifying deterministic partialFingerprints.primaryLocationLineHash, SEC-06 zero source-code regions, 4-level severity precedence (CRITICAL|HIGH|MEDIUM|LOW, mapping INFO->LOW), and ignoring suppressions with status='rejected' (Regression Guard R6).",
+  "x-qa11x-profile": {
+    "profile_version": "1.0.0",
+    "normalized_severities": ["CRITICAL", "HIGH", "MEDIUM", "LOW"],
+    "severity_aliases": {
+      "INFO": "LOW"
+    },
+    "precedence_order": [
+      "result.properties.severity",
+      "result.properties.security-severity",
+      "rule.properties.severity",
+      "rule.properties.security-severity",
+      "result.level",
+      "rule.defaultConfiguration.level"
+    ],
+    "security_severity_thresholds": {
+      "CRITICAL": 9.0,
+      "HIGH": 7.0,
+      "MEDIUM": 4.0,
+      "LOW": 0.0
+    },
+    "level_fallback": {
+      "error": "HIGH",
+      "warning": "MEDIUM",
+      "note": "LOW",
+      "none": "LOW"
+    },
+    "ignored_suppression_statuses": ["rejected"],
+    "forbidden_source_fields": ["snippet", "contextRegion", "contents", "rendered"],
+    "primary_location_line_hash_formula": "sha256(\"${ruleId}|${uri}|${startLine}\")"
+  },
+  "type": "object",
+  "required": ["version", "runs"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "minLength": 1
+    },
+    "version": {
+      "type": "string",
+      "const": "2.1.0"
+    },
+    "runs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/sarifRun"
+      }
+    }
+  },
+  "$defs": {
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "sarifSeverity": {
+      "type": "string",
+      "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"]
+    },
+    "sarifLevel": {
+      "type": "string",
+      "enum": ["error", "warning", "note", "none"]
+    },
+    "sarifArtifact": {
+      "type": "object",
+      "not": {
+        "required": ["contents"]
+      }
+    },
+    "sarifRegion": {
+      "type": "object",
+      "required": ["startLine"],
+      "properties": {
+        "startLine": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "snippet": false,
+        "rendered": false
+      },
+      "not": {
+        "anyOf": [
+          { "required": ["snippet"] },
+          { "required": ["rendered"] }
+        ]
+      }
+    },
+    "sarifPhysicalLocation": {
+      "type": "object",
+      "required": ["artifactLocation", "region"],
+      "properties": {
+        "artifactLocation": {
+          "type": "object",
+          "required": ["uri"],
+          "properties": {
+            "uri": {
+              "type": "string",
+              "minLength": 1,
+              "not": {
+                "pattern": "(^|/)\\.\\.(/|$)"
+              }
+            }
+          }
+        },
+        "region": {
+          "$ref": "#/$defs/sarifRegion"
+        },
+        "contextRegion": false
+      },
+      "not": {
+        "required": ["contextRegion"]
+      }
+    },
+    "sarifSuppression": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["inSource", "external"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["accepted", "underReview", "rejected"],
+          "description": "Suppressions with status='rejected' MUST be ignored and treated as active findings (R6)."
+        },
+        "justification": {
+          "type": "string"
+        }
+      }
+    },
+    "sarifRule": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "shortDescription": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        "help": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        "defaultConfiguration": {
+          "type": "object",
+          "properties": {
+            "level": {
+              "$ref": "#/$defs/sarifLevel"
+            }
+          }
+        },
+        "properties": {
+          "type": "object",
+          "properties": {
+            "severity": {
+              "$ref": "#/$defs/sarifSeverity"
+            },
+            "security-severity": {
+              "type": ["string", "number"]
+            }
+          }
+        }
+      }
+    },
+    "sarifResult": {
+      "type": "object",
+      "required": ["ruleId", "message", "locations", "partialFingerprints"],
+      "properties": {
+        "ruleId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "level": {
+          "$ref": "#/$defs/sarifLevel"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["fail", "pass", "notApplicable", "informational", "open", "review"]
+        },
+        "message": {
+          "type": "object",
+          "required": ["text"],
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        "locations": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["physicalLocation"],
+            "properties": {
+              "physicalLocation": {
+                "$ref": "#/$defs/sarifPhysicalLocation"
+              }
+            }
+          }
+        },
+        "partialFingerprints": {
+          "type": "object",
+          "required": ["primaryLocationLineHash"],
+          "properties": {
+            "primaryLocationLineHash": {
+              "$ref": "#/$defs/sha256Hex"
+            }
+          }
+        },
+        "suppressions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sarifSuppression"
+          }
+        },
+        "properties": {
+          "type": "object",
+          "properties": {
+            "severity": {
+              "$ref": "#/$defs/sarifSeverity"
+            },
+            "security-severity": {
+              "type": ["string", "number"]
+            },
+            "remediation": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "not": {
+        "anyOf": [
+          { "required": ["snippet"] },
+          { "required": ["contextRegion"] },
+          { "required": ["contents"] },
+          { "required": ["rendered"] }
+        ]
+      }
+    },
+    "sarifRun": {
+      "type": "object",
+      "required": ["tool", "results"],
+      "properties": {
+        "tool": {
+          "type": "object",
+          "required": ["driver"],
+          "properties": {
+            "driver": {
+              "type": "object",
+              "required": ["name"],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "version": {
+                  "type": "string"
+                },
+                "informationUri": {
+                  "type": "string"
+                },
+                "rules": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/sarifRule"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sarifArtifact"
+          }
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sarifResult"
+          }
+        }
+      }
+    }
+  }
+}

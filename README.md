@@ -1,69 +1,121 @@
-# mygit
-===========
+# mygit v2
 
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/sinfallas/mygit)
 [![GitHub license](https://sinfallas.files.wordpress.com/2016/02/gpl.png)](https://github.com/sinfallas/mygit/blob/master/LICENSE)
 
-Script en Bash diseñado para automatizar y simplificar tareas comunes en Git. Permite gestionar confirmaciones (*commits*), subidas, firmas GPG, limpieza de bloqueos y múltiples entornos de trabajo (*worktrees*) tanto en un repositorio individual como iterando en lotes sobre múltiples subdirectorios.
+Herramienta CLI escrita en **Python 3.11+ biblioteca estándar pura** (cero dependencias externas de runtime) para automatizar el flujo diario de Git, empujar a múltiples remotos, sincronizar espejos entre instancias de GitHub y GitLab (cloud o self-hosted) y operar de forma segura con humanos o agentes de IA.
 
-## Instalación y Configuración Inicial
+## Requisitos
+- `python3 >= 3.11`
+- `git`
+- `ssh` (para transporte Git) y `gnupg` (opcional, para commits firmados con `sup`/`--sign`)
 
-Si necesitas instalar las dependencias requeridas (Git, GnuPG, SSH) en un sistema Debian/Ubuntu, puedes ejecutar el script con privilegios de superusuario:
-
-```bash
-sudo ./mygit instalar
-```
-
-Para configurar tus credenciales globales de Git de forma rápida:
+## Instalación local
 
 ```bash
-./mygit config Nombre Apellido mi@correo.com
+pip install --no-build-isolation .
+# o ejecución directa desde el repositorio:
+PYTHONPATH=src python3 -m mygit --help
 ```
 
-## Uso
+## Inicio rápido
 
-```bash
-./mygit [opción] [argumentos]
+1. Genera la configuración declarativa segura (`0600`) en `~/.config/mygit/config.toml`:
+   ```bash
+   mygit init
+   ```
+2. Exporta tus tokens de API (nunca se guardan en `.git/config` ni en texto plano en el repo):
+   ```bash
+   export MYGIT_GITHUB_TOKEN="..."
+   export MYGIT_GITLAB_TOKEN="..."
+   ```
+3. Verifica entorno, SSH y APIs:
+   ```bash
+   mygit doctor
+   ```
+4. Audita el desfase de tus espejos sin modificar nada y sincroniza:
+   ```bash
+   mygit mirror status
+   mygit mirror sync --dry-run
+   mygit mirror sync
+   ```
+
+## Configuración declarativa (`~/.config/mygit/config.toml`)
+
+Los pipelines `[[mirrors]]` son **agnósticos de dirección**: puedes espejar `github -> gitlab`, `gitlab self-hosted -> gitlab.com + github`, o cualquier combinación definida en `[providers.<nombre>]`.
+
+```toml
+[defaults]
+cache_dir = "~/.cache/mygit/mirrors"
+workers = 4
+git_timeout_sec = 300
+http_timeout_sec = 30
+
+[safety]
+read_only = false
+protected_branches = ["main", "master", "production"]
+max_file_size_mb = 10
+block_secret_files = true
+secret_path_globs = [".env", ".env.*", "*.pem", "*.key", "id_rsa", "id_ed25519"]
+
+[providers.gitlab_home]
+type = "gitlab"
+base_url = "https://git.midominio.com"
+git_host = "git.midominio.com"
+ssh_port = 22
+namespace = "sinfallas"
+token_env = "MYGIT_GITLAB_HOME_TOKEN"
+
+[providers.github]
+type = "github"
+base_url = "https://api.github.com"
+git_host = "github.com"
+username = "sinfallas"
+token_env = "MYGIT_GITHUB_TOKEN"
+
+[[mirrors]]
+name = "selfhosted-a-github"
+source = "gitlab_home"
+targets = ["github"]
+include_private = true
+include_forks = false
+include_archived = false
+create_missing = true
+prune = false
 ```
 
-### Operaciones Básicas
-Ideal para el flujo de trabajo diario y despliegues rápidos.
+## Comandos principales
 
-| Comando | Argumentos | Descripción |
-| :--- | :--- | :--- |
-| **`up`** | `[msj]` | Agrega cambios, hace commit (mensaje opcional) y push. |
-| **`up-all`** | `[msj]` | Ejecuta `up` iterando de forma segura en todos los subdirectorios. |
-| **`change`** | | Genera un historial gráfico (`changelog`), hace commit y push. |
-| **`change-all`** | | Genera el changelog para todos los subdirectorios. |
-| **`refresh`** | | Descarga cambios, limpia ramas obsoletas y hace un rebase automático protegiendo cambios no guardados. |
-| **`refresh-all`** | | Ejecuta el refresco en todos los subdirectorios. |
+### Flujo diario y mantenimiento
+| Comando | Descripción |
+| :--- | :--- |
+| `mygit up [msj]` / `up-all [msj]` | Valida cambios y guardrails `[safety]`, commitea y empuja (`--sign`, `--tags`, `--all-remotes`, `--dry-run`, `--allow-risky`). |
+| `mygit sup [msj]` / `sup-all [msj]` | Alias firmado con GPG (`-S`) de `up` / `up-all`. |
+| `mygit refresh` / `refresh-all` | Ejecuta `git fetch --all --tags --prune` y `git pull --rebase --autostash`. |
+| `mygit unlock` / `unlock-all` | Elimina exclusivamente archivos `*.lock` dentro de `.git/` sin tocar lockfiles del proyecto. |
+| `mygit reset-soft` / `reset-hard --yes` | Retrocede `HEAD~1` (en `hard` exige confirmación o `--yes`). |
+| `mygit config Nombre Apellido correo` | Configura identidad Git (`--local` opcional). |
+| `mygit sconfig <KEY_ID>` | Activa firma GPG (`--local` opcional). |
 
-### Operaciones Firmadas (GPG)
-Para entornos que requieren verificación criptográfica estricta de los commits.
+### Worktrees (entornos paralelos)
+| Comando | Descripción |
+| :--- | :--- |
+| `mygit wt create <rama> [--base main] [--path auto]` | Crea rama si falta y añade worktree devolviendo su ruta absoluta. |
+| `mygit wt clean [--merged] [--dry-run]` | Poda worktrees huérfanos o fusionados omitiendo los que tengan cambios (`DIRTY_SKIPPED`). |
+| `mygit wt list` / `wt-list`, `wt add` / `wt-add`, `wt rm` / `wt-rm` | Listado, creación y borrado de worktrees (compatibles con v1.4). |
 
-| Comando | Argumentos | Descripción |
-| :--- | :--- | :--- |
-| **`sconfig`** | `<ID>` | Configura globalmente la llave GPG para firmar los commits. |
-| **`sup`** | `[msj]` | Equivalente a `up`, pero firmando el commit con GPG (`-S`). |
-| **`sup-all`** | `[msj]` | Equivalente a `up-all`, pero con commits firmados. |
-| **`schange`** | | Equivalente a `change`, pero con commit firmado. |
-| **`schange-all`**| | Equivalente a `change-all`, pero con commits firmados. |
+### Multi-remoto y mirroring
+| Comando | Descripción |
+| :--- | :--- |
+| `mygit push [--all-remotes \| --remotes a,b] [--tags] [--retry-failed]` | Empuja a múltiples remotos reportando estado/duración y permitiendo reintentar solo los fallidos. |
+| `mygit remotes sync [--providers a,b] [--dry-run] [--force]` | Alinea remotos SSH del repositorio actual con `config.toml`. |
+| `mygit mirror status [pipeline] [--repo X]` | Auditoría de solo lectura (`IN_SYNC`, `OUT_OF_DATE`, `MISSING_IN_TARGET`, `EMPTY_SOURCE`). |
+| `mygit mirror sync [pipeline] [--repo X] [--dry-run] [--prune]` | Crea repos faltantes en destino y sincroniza `refs/heads/*` + `refs/tags/*` excluyendo `refs/pull/*` y `refs/merge-requests/*`. |
 
-### Gestión de Worktrees (Entornos Paralelos)
-Permite trabajar en múltiples ramas de un mismo proyecto de forma simultánea en carpetas separadas, compartiendo el mismo historial sin necesidad de clonar el repositorio desde cero.
-
-| Comando | Argumentos | Descripción |
-| :--- | :--- | :--- |
-| **`wt-add`** | `<ruta> <rama>` | Crea un nuevo entorno de trabajo en la ruta indicada y extrae la rama especificada. |
-| **`wt-list`** | | Muestra todos los entornos de trabajo vinculados al repositorio actual. |
-| **`wt-rm`** | `<ruta>` | Elimina un entorno de trabajo de forma segura. |
-
-### Mantenimiento y Utilidades
-Herramientas para resolver bloqueos de índice y deshacer cambios locales.
-
-| Comando | Argumentos | Descripción |
-| :--- | :--- | :--- |
-| **`reset-soft`**| | Retrocede un commit en el historial, pero conserva los archivos modificados en el disco. |
-| **`reset-hard`**| | Retrocede un commit y **elimina** permanentemente los archivos modificados. |
-| **`unlock`** | | Elimina archivos `.lock` huérfanos/atascados y sincroniza la rama con el remoto. |
-| **`unlock-all`**| | Ejecuta el desbloqueo iterando en todos los subdirectorios. |
+### Capacidades para agentes de IA y automatización
+- **`--json` universal:** Todos los subcomandos devuelven un envelope estable (`schema_version`, `command`, `ok`, `exit_code`, `data`, `errors`, `hints`).
+- **Códigos de salida semánticos:** `0` éxito, `1` error genérico, `2` uso/configuración, `3` bloqueo `flock`, `4` auth/SSH/API, `5` fallo parcial, `6` bloqueado por guardrail/confirmación.
+- **No-TTY fail-fast:** Sin terminal interactiva inyecta `GIT_TERMINAL_PROMPT=0` y SSH `BatchMode=yes`, abortando con código `6` si falta `--yes`.
+- **`mygit context --json`:** Snapshot compacto (`<= 4 KB`) con rama, `HEAD`, estado `dirty`/`ahead`/`behind`, remotos, worktrees, stashes y locks en `.git/`.
+- **`mygit capabilities --json`:** Autodescubrimiento de comandos, flags, códigos de salida y política `[safety]`.
+- **Modo solo lectura:** `MYGIT_READ_ONLY=1` o `safety.read_only = true` bloquea toda operación mutadora con código `6`.

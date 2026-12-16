@@ -1,0 +1,219 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qa-11x.tecnoconsultores.net/schemas/session-diagnosis.v1.schema.json",
+  "title": "QA-11X Forensic Session Diagnosis (v1.0.0)",
+  "description": "Formal JSON Schema for qa-11x diagnose-session case.json (mode 0600 under .agents/.cache/forensics/) and --json analyze stdout envelopes (Regression Guard R3).",
+  "oneOf": [
+    {
+      "title": "Forensic Case File Envelope (case.json)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "redact", "report"],
+      "properties": {
+        "schema_version": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "redact": {
+          "$ref": "#/$defs/redactionLevel"
+        },
+        "report": {
+          "$ref": "#/$defs/sessionDiagnosisReport"
+        }
+      }
+    },
+    {
+      "title": "CLI Analyze JSON Stdout Envelope (--json)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "mode", "redact", "report", "exported_files"],
+      "properties": {
+        "schema_version": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "mode": {
+          "type": "string",
+          "const": "analyze"
+        },
+        "redact": {
+          "$ref": "#/$defs/redactionLevel"
+        },
+        "report": {
+          "$ref": "#/$defs/sessionDiagnosisReport"
+        },
+        "exported_files": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "redactionLevel": {
+      "type": "string",
+      "enum": ["skeleton", "evidence", "full"]
+    },
+    "forensicDimension": {
+      "type": "string",
+      "enum": [
+        "skill_timeline",
+        "rule_zero_violations",
+        "repeated_work",
+        "token_and_turn_stats",
+        "plan_and_evidence_gaps"
+      ]
+    },
+    "forensicFinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dimension", "severity", "citation", "lineNumber", "message"],
+      "properties": {
+        "dimension": {
+          "$ref": "#/$defs/forensicDimension"
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["INFO", "MEDIUM", "HIGH"]
+        },
+        "citation": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^.+:\\d+$"
+        },
+        "lineNumber": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "skillTimelineEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["skill", "citation"],
+      "properties": {
+        "skill": {
+          "type": "string",
+          "minLength": 1
+        },
+        "citation": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^.+:\\d+$"
+        }
+      }
+    },
+    "tokenAndTurnStats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["total_events", "tool_calls", "approx_tokens", "top_tools"],
+      "properties": {
+        "total_events": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tool_calls": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "approx_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "top_tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["tool", "count"],
+            "properties": {
+              "tool": {
+                "type": "string",
+                "minLength": 1
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    "dimensionsSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "skill_timeline",
+        "rule_zero_violations",
+        "repeated_work",
+        "token_and_turn_stats",
+        "plan_and_evidence_gaps"
+      ],
+      "properties": {
+        "skill_timeline": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rule_zero_violations": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "repeated_work": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "token_and_turn_stats": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "plan_and_evidence_gaps": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "sessionDiagnosisReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "transcript_path",
+        "findings",
+        "skill_timeline",
+        "token_and_turn_stats",
+        "dimensions_summary"
+      ],
+      "properties": {
+        "transcript_path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/forensicFinding"
+          }
+        },
+        "skill_timeline": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/skillTimelineEntry"
+          }
+        },
+        "token_and_turn_stats": {
+          "$ref": "#/$defs/tokenAndTurnStats"
+        },
+        "dimensions_summary": {
+          "$ref": "#/$defs/dimensionsSummary"
+        }
+      }
+    }
+  }
+}

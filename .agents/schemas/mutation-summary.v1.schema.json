@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qa-11x.tecnoconsultores.net/schemas/mutation-summary.v1.schema.json",
+  "title": "QA-11X AST-Scoped Mutation Summary (v1.0)",
+  "description": "Dedicated artifact schema for .agents/.cache/mutation_summary.json emitted by select_tests_by_blast_radius.py --emit-mutation-targets --write-summary (M46). Preserves pr_verdict_attestation.json v1 root immutability (I1) and qa-11x-ui forensics isolation (I8).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "generated_at_utc",
+    "mutation_mode",
+    "mutation_msi_pct",
+    "min_msi_pct",
+    "status",
+    "escalation_reasons",
+    "scope_files",
+    "changed_production_files",
+    "direct_caller_files",
+    "direct_callers_count"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0",
+      "description": "Immutable string schema version discriminator for mutation_summary.json."
+    },
+    "generated_at_utc": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 40,
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?(?:Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "mutation_mode": {
+      "type": "string",
+      "enum": ["full", "incremental"]
+    },
+    "mutation_msi_pct": {
+      "type": ["number", "null"],
+      "minimum": 0,
+      "maximum": 100,
+      "description": "Mutation Score Indicator percentage (0..100), or null when status is SKIPPED or PLANNED."
+    },
+    "min_msi_pct": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "status": {
+      "type": "string",
+      "enum": ["PASSED", "FAILED", "SKIPPED", "PLANNED"]
+    },
+    "escalation_reasons": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "scope_files": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Deterministic sorted union of modified production files and 1-hop AST direct callers (empty when mode is full)."
+    },
+    "changed_production_files": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "direct_caller_files": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "direct_callers_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "mutator": {
+      "type": ["string", "null"],
+      "minLength": 1
+    }
+  }
+}

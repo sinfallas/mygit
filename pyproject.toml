@@ -1,0 +1,76 @@
+[project]
+name = "mygit"
+version = "2.0.0"
+description = "CLI en Python stdlib puro para automatización diaria de Git, push multi-remoto, mirroring GitHub/GitLab y flujos AI-ready"
+readme = "README.md"
+license = { text = "GPL-2.0-only" }
+requires-python = ">=3.11"
+authors = [{ name = "Jesus Palencia", email = "sinfallas@gmail.com" }]
+dependencies = []
+
+[project.scripts]
+mygit = "mygit.cli:main"
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.bandit]
+targets = ["src"]
+exclude_dirs = ["tests", ".venv", "venv"]
+
+[tool.pytest.ini_options]
+python_files = ["*.unit.py", "*.int.py", "test_*.py"]
+pythonpath = ["src", "tests"]
+addopts = "--import-mode=importlib --strict-markers --cov=src/mygit --cov-branch --cov-fail-under=95 --cov-report=term-missing"
+markers = [
+    "integration: Pruebas de integración con repositorios Git y servidor HTTP local",
+]
+testpaths = ["tests"]
+filterwarnings = [
+    "ignore::DeprecationWarning:deepeval.*",
+    "ignore::SyntaxWarning:deepeval.*",
+    "ignore::pytest.PytestDeprecationWarning:pytest_asyncio.*",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["src/mygit"]
+omit = ["src/mygit/__main__.py"]
+
+[tool.coverage.report]
+fail_under = 95
+show_missing = true
+skip_covered = false
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "if __name__ == .__main__.:",
+]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "S", "PT", "C901", "PLR0911", "PLR0913", "PIE", "RUF"]
+ignore = ["E501"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 5
+
+[tool.ruff.lint.pylint]
+max-args = 4
+max-returns = 4
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["PLR0913", "S101", "S105", "S106", "S603", "S607"]
+
+[tool.mypy]
+strict = true
+python_version = "3.11"
+mypy_path = "src"

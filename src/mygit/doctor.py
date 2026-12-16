@@ -1,0 +1,227 @@
+"""Inicialización segura de configuración y diagnóstico de entorno (REQ-013)."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess  # nosec B404
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from mygit.config import AppConfig, ProviderConfig, default_config_path, load_config
+from mygit.errors import ConfigError, ExitCode, MyGitError
+from mygit.git_runner import run_git
+from mygit.providers import ProviderClient, create_provider_client
+
+DEFAULT_CONFIG_TEMPLATE = """# Configuración declarativa de mygit v2 (permisos requeridos: 0600)
+[defaults]
+cache_dir = "~/.cache/mygit/mirrors"
+workers = 4
+git_timeout_sec = 300
+http_timeout_sec = 30
+
+[safety]
+read_only = false
+protected_branches = ["main", "master", "production"]
+max_file_size_mb = 10
+block_secret_files = true
+secret_path_globs = [".env", ".env.*", "*.pem", "*.key", "id_rsa", "id_ed25519"]
+
+[providers.github]
+type = "github"
+base_url = "https://api.github.com"
+git_host = "github.com"
+username = "tu_usuario"
+token_env = "MYGIT_GITHUB_TOKEN"
+
+[providers.gitlab]
+type = "gitlab"
+base_url = "https://gitlab.com"
+git_host = "gitlab.com"
+namespace = "tu_usuario"
+token_env = "MYGIT_GITLAB_TOKEN"
+
+[[mirrors]]
+name = "github-a-gitlab"
+source = "github"
+targets = ["gitlab"]
+include_private = true
+include_forks = false
+include_archived = false
+exclude = []
+create_missing = true
+prune = false
+"""
+
+_SSH_AUTH_SUCCESS_HINTS = (
+    "successfully authenticated",
+    "welcome to gitlab",
+    "hi ",
+)
+
+ClientFactory = Callable[[ProviderConfig, int], ProviderClient]
+
+
+def init_config_file(
+    path: Path | None = None, *, force: bool = False
+) -> dict[str, Any]:
+    """Crea plantilla config.toml con permisos estrictos 0600 (REQ-013)."""
+    target = (path or default_config_path()).expanduser()
+    if target.exists() and not force:
+        raise ConfigError(
+            f"El archivo de configuración ya existe: {target}",
+            hint="Pasa --force si deseas sobrescribirlo.",
+        )
+    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(target.parent, 0o700)
+    fd = os.open(str(target), os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(DEFAULT_CONFIG_TEMPLATE)
+    os.chmod(target, 0o600)
+    return {"path": str(target), "mode": "0600", "status": "created"}
+
+
+def _check_git() -> dict[str, Any]:
+    try:
+        res = run_git(["--version"])
+    except MyGitError as exc:
+        return {"component": "git", "status": "FAIL", "detail": exc.message}
+    if res.returncode == 0:
+        return {"component": "git", "status": "PASS", "detail": res.stdout.strip()}
+    return {"component": "git", "status": "FAIL", "detail": res.stderr.strip()}
+
+
+def _evaluate_ssh_output(
+    provider: ProviderConfig, completed: subprocess.CompletedProcess[str]
+) -> dict[str, Any]:
+    combined = f"{completed.stdout}\n{completed.stderr}".strip()
+    lower = combined.lower()
+    if completed.returncode == 0 or any(h in lower for h in _SSH_AUTH_SUCCESS_HINTS):
+        return {
+            "component": f"ssh:{provider.name}",
+            "status": "PASS",
+            "detail": "SSH OK",
+        }
+    return {
+        "component": f"ssh:{provider.name}",
+        "status": "FAIL",
+        "detail": combined[:160] or f"exit {completed.returncode}",
+    }
+
+
+def probe_ssh(provider: ProviderConfig, timeout_sec: int = 10) -> dict[str, Any]:
+    """Verifica conectividad SSH en modo BatchMode=yes sin interacción."""
+    ssh_bin = shutil.which("ssh")
+    if not ssh_bin:
+        return {
+            "component": f"ssh:{provider.name}",
+            "status": "FAIL",
+            "detail": "Ejecutable 'ssh' no encontrado en PATH.",
+        }
+    cmd = [
+        ssh_bin,
+        "-T",
+        "-p",
+        str(provider.ssh_port),
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        f"ConnectTimeout={timeout_sec}",
+        f"{provider.ssh_user}@{provider.git_host}",
+    ]
+    try:
+        completed = subprocess.run(  # noqa: S603  # nosec B603
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout_sec + 5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {
+            "component": f"ssh:{provider.name}",
+            "status": "FAIL",
+            "detail": str(exc),
+        }
+    return _evaluate_ssh_output(provider, completed)
+
+
+def _check_provider_api(
+    provider: ProviderConfig, timeout_sec: int, factory: ClientFactory
+) -> dict[str, Any]:
+    client = factory(provider, timeout_sec)
+    if not client.supports_api:
+        return {
+            "component": f"api:{provider.name}",
+            "status": "SKIPPED",
+            "detail": "Proveedor generic-ssh sin API REST",
+        }
+    try:
+        info = client.check_auth()
+        return {
+            "component": f"api:{provider.name}",
+            "status": "PASS",
+            "detail": str(info),
+        }
+    except MyGitError as exc:
+        return {
+            "component": f"api:{provider.name}",
+            "status": "FAIL",
+            "detail": exc.message,
+        }
+
+
+def _check_providers(
+    config: AppConfig,
+    *,
+    ssh_probe: Callable[[ProviderConfig], dict[str, Any]],
+    factory: ClientFactory,
+) -> list[dict[str, Any]]:
+    checks: list[dict[str, Any]] = []
+    for provider in config.providers.values():
+        checks.append(ssh_probe(provider))
+        checks.append(
+            _check_provider_api(provider, config.defaults.http_timeout_sec, factory)
+        )
+    return checks
+
+
+def _check_config_section(
+    target_cfg: Path,
+    ssh_probe: Callable[[ProviderConfig], dict[str, Any]],
+    factory: ClientFactory,
+) -> list[dict[str, Any]]:
+    if not target_cfg.exists():
+        return [
+            {
+                "component": "config",
+                "status": "SKIPPED",
+                "detail": f"No existe {target_cfg} (ejecuta 'mygit init')",
+            }
+        ]
+    try:
+        config = load_config(target_cfg, require_exists=True)
+    except MyGitError as exc:
+        return [{"component": "config", "status": "FAIL", "detail": exc.message}]
+    return [
+        {"component": "config", "status": "PASS", "detail": str(target_cfg)},
+        *_check_providers(config, ssh_probe=ssh_probe, factory=factory),
+    ]
+
+
+def run_doctor(
+    config_path: Path | None = None,
+    *,
+    client_factory: ClientFactory = create_provider_client,
+    ssh_probe: Callable[[ProviderConfig], dict[str, Any]] = probe_ssh,
+) -> dict[str, Any]:
+    """Ejecuta diagnóstico integral de git, config, SSH y APIs (REQ-013)."""
+    target_cfg = (config_path or default_config_path()).expanduser()
+    checks = [
+        _check_git(),
+        *_check_config_section(target_cfg, ssh_probe, client_factory),
+    ]
+    failed = len([item for item in checks if item["status"] == "FAIL"])
+    code = ExitCode.AUTH_OR_NETWORK if failed else ExitCode.OK
+    return {"checks": checks, "failed": failed, "exit_code": int(code)}
