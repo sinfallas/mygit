@@ -1,4 +1,4 @@
-"""Declarative TOML configuration loading and validation (REQ-001, REQ-002)."""
+"""Declarative TOML configuration loading and validation (REQ-001, REQ-002, REQ-023)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from mygit.errors import AuthNetworkError, ConfigError
+from mygit.errors import ConfigError
+from mygit.tokens import resolve_provider_token
 
 VALID_PROVIDER_TYPES = frozenset({"github", "gitlab", "generic-ssh"})
 DEFAULT_SECRET_GLOBS: tuple[str, ...] = (
@@ -61,6 +62,8 @@ class ProviderConfig:
     namespace: str
     base_url: str = ""
     token_env: str = ""
+    token_file: Path | None = None
+    token_cmd: tuple[str, ...] = ()
     ssh_port: int = 22
     verify_tls: bool = True
     allow_insecure_http: bool = False
@@ -81,6 +84,12 @@ class MirrorPipelineConfig:
     exclude: tuple[str, ...] = ()
     create_missing: bool = True
     prune: bool = False
+    force_push: bool = False
+    rename: tuple[tuple[str, str], ...] = ()
+
+    def rename_map(self) -> dict[str, str]:
+        """Return explicit source -> target repository rename mapping."""
+        return dict(self.rename)
 
 
 @dataclass(frozen=True)
@@ -120,6 +129,23 @@ def _as_str_tuple(raw: Any, fallback: tuple[str, ...]) -> tuple[str, ...]:
     if not isinstance(raw, list) or not all(isinstance(x, str) for x in raw):
         raise ConfigError("Expected a list of strings in configuration.")
     return tuple(raw)
+
+
+def _parse_rename_pair(src: Any, dst: Any) -> tuple[str, str]:
+    if not isinstance(src, str) or not isinstance(dst, str):
+        raise ConfigError("mirror.rename entries must map non-empty strings.")
+    clean_src, clean_dst = src.strip(), dst.strip()
+    if not clean_src or not clean_dst:
+        raise ConfigError("mirror.rename entries must map non-empty strings.")
+    return clean_src, clean_dst
+
+
+def _as_rename_pairs(raw: Any) -> tuple[tuple[str, str], ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, Mapping):
+        raise ConfigError("mirror.rename must be a TOML table of string mappings.")
+    return tuple(_parse_rename_pair(src, dst) for src, dst in raw.items())
 
 
 def _parse_defaults(raw: Mapping[str, Any]) -> DefaultsConfig:
@@ -191,6 +217,16 @@ def _parse_ssh_port(name: str, raw: Mapping[str, Any]) -> int:
     return ssh_port
 
 
+def _parse_token_sources(
+    raw: Mapping[str, Any],
+) -> tuple[str, Path | None, tuple[str, ...]]:
+    token_env = str(raw.get("token_env", "")).strip()
+    token_file_raw = str(raw.get("token_file", "")).strip()
+    token_file = Path(token_file_raw) if token_file_raw else None
+    token_cmd = _as_str_tuple(raw.get("token_cmd"), ())
+    return token_env, token_file, token_cmd
+
+
 def _parse_provider(name: str, raw: Mapping[str, Any]) -> ProviderConfig:
     ptype = str(raw.get("type", "")).strip()
     git_host = str(raw.get("git_host", "")).strip()
@@ -200,6 +236,7 @@ def _parse_provider(name: str, raw: Mapping[str, Any]) -> ProviderConfig:
     base_url = str(raw.get("base_url", "")).strip().rstrip("/")
     allow_http = bool(raw.get("allow_insecure_http", False))
     _validate_base_url(name, base_url, allow_http)
+    token_env, token_file, token_cmd = _parse_token_sources(raw)
     ssh_user = str(raw.get("ssh_user", "git")).strip()
     return ProviderConfig(
         name=name,
@@ -207,7 +244,9 @@ def _parse_provider(name: str, raw: Mapping[str, Any]) -> ProviderConfig:
         git_host=git_host,
         namespace=namespace,
         base_url=base_url,
-        token_env=str(raw.get("token_env", "")).strip(),
+        token_env=token_env,
+        token_file=token_file,
+        token_cmd=token_cmd,
         ssh_port=_parse_ssh_port(name, raw),
         verify_tls=bool(raw.get("verify_tls", True)),
         allow_insecure_http=allow_http,
@@ -263,6 +302,8 @@ def _parse_mirror(
         exclude=_as_str_tuple(raw.get("exclude"), ()),
         create_missing=bool(raw.get("create_missing", True)),
         prune=bool(raw.get("prune", False)),
+        force_push=bool(raw.get("force_push", False)),
+        rename=_as_rename_pairs(raw.get("rename")),
     )
 
 
@@ -313,19 +354,8 @@ def load_config(path: Path | None = None, *, require_exists: bool = True) -> App
 
 
 def resolve_token(provider: ProviderConfig) -> str:
-    """Resolve API token from the configured environment variable (REQ-002)."""
-    if not provider.token_env:
-        raise AuthNetworkError(
-            f"Provider '{provider.name}' does not define token_env in config.toml.",
-            hint="Set token_env = 'MYGIT_...' in the provider profile.",
-        )
-    token = os.environ.get(provider.token_env, "").strip()
-    if not token:
-        raise AuthNetworkError(
-            f"Missing authentication environment variable: {provider.token_env}.",
-            hint=f"Export {provider.token_env} before running API operations.",
-        )
-    return token
+    """Resolve API token across env -> file (0600) -> cmd (REQ-002, REQ-023)."""
+    return resolve_provider_token(provider)
 
 
 def build_ssh_url(provider: ProviderConfig, repo_slug: str) -> str:

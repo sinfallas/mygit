@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from mygit.config import ProviderConfig
 from mygit.errors import ConfigError
-from mygit.providers.base import ProviderClient, RepoInfo, filter_repos
+from mygit.providers.base import (
+    ProviderClient,
+    RepoInfo,
+    filter_repos,
+    normalize_target_slug,
+)
 from mygit.providers.generic_ssh import GenericSSHProvider
 from mygit.providers.github import GitHubProvider
 from mygit.providers.gitlab import GitLabProvider
@@ -31,4 +36,5 @@ __all__ = [
     "RepoInfo",
     "create_provider_client",
     "filter_repos",
+    "normalize_target_slug",
 ]

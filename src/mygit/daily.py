@@ -29,13 +29,20 @@ class UpOptions:
     sign: bool = False
     tags: bool = False
     all_remotes: bool = False
+    all_branches: bool = False
+    staged: bool = False
     dry_run: bool = False
     allow_risky: bool = False
     timeout_sec: int = 300
 
 
-def _has_changes(repo: Path) -> bool:
-    res = run_git_checked(["status", "--porcelain"], GitRunOptions(cwd=repo))
+def _has_changes(repo: Path, *, staged_only: bool = False) -> bool:
+    args = (
+        ["diff", "--cached", "--name-only"]
+        if staged_only
+        else ["status", "--porcelain"]
+    )
+    res = run_git_checked(args, GitRunOptions(cwd=repo))
     return bool(res.stdout.strip())
 
 
@@ -47,6 +54,8 @@ def _planned_up(repo: Path, options: UpOptions) -> dict[str, Any]:
         "message": options.message,
         "sign": options.sign,
         "tags": options.tags,
+        "staged": options.staged,
+        "all_branches": options.all_branches,
         "remotes": remotes if options.all_remotes else remotes[:1],
         "exit_code": int(ExitCode.OK),
     }
@@ -54,7 +63,8 @@ def _planned_up(repo: Path, options: UpOptions) -> dict[str, Any]:
 
 def _commit_and_push_up(repo: Path, options: UpOptions) -> dict[str, Any]:
     run_opts = GitRunOptions(cwd=repo, timeout_sec=options.timeout_sec)
-    run_git_checked(["add", "-A"], run_opts)
+    if not options.staged:
+        run_git_checked(["add", "-A"], run_opts)
     commit_cmd = ["commit", "-S"] if options.sign else ["commit"]
     commit_cmd.extend(["-m", options.message])
     run_git_checked(commit_cmd, run_opts)
@@ -62,6 +72,7 @@ def _commit_and_push_up(repo: Path, options: UpOptions) -> dict[str, Any]:
         repo,
         PushOptions(
             all_remotes=options.all_remotes,
+            all_branches=options.all_branches,
             tags=options.tags,
             timeout_sec=options.timeout_sec,
         ),
@@ -81,13 +92,15 @@ def run_up_single(
     """Validate, optionally commit, and push changes in one repository (REQ-004)."""
     if not is_git_repo(repo):
         raise ConfigError(f"Directory is not a valid Git repository: {repo}")
-    if not _has_changes(repo):
+    if not _has_changes(repo, staged_only=options.staged):
         return {
             "repo": str(repo.resolve()),
             "status": "skipped_clean",
             "exit_code": int(ExitCode.OK),
         }
-    enforce_pre_commit_safety(repo, safety, allow_risky=options.allow_risky)
+    enforce_pre_commit_safety(
+        repo, safety, allow_risky=options.allow_risky, staged_only=options.staged
+    )
     if options.dry_run:
         return _planned_up(repo, options)
     return _commit_and_push_up(repo, options)

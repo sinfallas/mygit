@@ -143,21 +143,36 @@ def _inspect_single_path(
     return findings
 
 
-def scan_working_tree(repo: Path, safety: SafetyConfig) -> list[SafetyFinding]:
-    """Scan modified and untracked files for secrets or oversized assets (REQ-017)."""
+def _staged_paths(repo: Path) -> list[str]:
+    res = run_git_checked(
+        ["diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"],
+        GitRunOptions(cwd=repo),
+    )
+    return [item for item in res.stdout.split("\0") if item]
+
+
+def scan_working_tree(
+    repo: Path, safety: SafetyConfig, *, staged_only: bool = False
+) -> list[SafetyFinding]:
+    """Scan modified/untracked or staged-only files for risks (REQ-017)."""
+    targets = _staged_paths(repo) if staged_only else _changed_paths(repo)
     findings: list[SafetyFinding] = []
-    for rel_path in _changed_paths(repo):
+    for rel_path in targets:
         findings.extend(_inspect_single_path(repo, rel_path, safety))
     return findings
 
 
 def enforce_pre_commit_safety(
-    repo: Path, safety: SafetyConfig, *, allow_risky: bool
+    repo: Path,
+    safety: SafetyConfig,
+    *,
+    allow_risky: bool,
+    staged_only: bool = False,
 ) -> None:
     """Abort commit when risky files are detected without --allow-risky (REQ-017)."""
     if allow_risky:
         return
-    findings = scan_working_tree(repo, safety)
+    findings = scan_working_tree(repo, safety, staged_only=staged_only)
     if findings:
         items = [{"path": f.path, "reason": f.reason} for f in findings]
         listed = ", ".join(f"{f.path} ({f.reason})" for f in findings)

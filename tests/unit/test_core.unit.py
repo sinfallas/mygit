@@ -372,7 +372,7 @@ def test_req_016_context_enriched_compact_and_capabilities(tmp_path: Path) -> No
     assert ctx["counts"]["untracked"] == 1
     assert ".git/index.lock" in ctx["git_locks"]
     assert len(ctx["recent"]) == 1
-    assert ctx["diff_stat"]["files"] == 1
+    assert ctx["diff_stat"]["files"] == 2
 
     with pytest.raises(ConfigError):
         collect_repo_context(tmp_path / "not-a-repo")
@@ -382,7 +382,7 @@ def test_req_016_context_enriched_compact_and_capabilities(tmp_path: Path) -> No
     assert caps["version"] == "2.0.0"
     assert 3 not in caps["exit_codes"]
     names = {c["name"] for c in caps["commands"]}
-    assert {"mirror sync", "diff-summary", "log-compact"} <= names
+    assert {"mirror sync", "diff-summary", "log-compact", "status-all"} <= names
 
     (repo / ".git" / "index.lock").unlink()
     git(repo, "add", "new.txt", "README.md")

@@ -35,6 +35,9 @@ base_url = "https://api.github.com"
 git_host = "github.com"
 username = "your_username"
 token_env = "MYGIT_GITHUB_TOKEN"
+# Optional alternatives (precedence: token_env -> token_file -> token_cmd):
+# token_file = "~/.config/mygit/tokens/github.token"
+# token_cmd = ["pass", "show", "api/github"]
 
 [providers.gitlab]
 type = "gitlab"
@@ -52,7 +55,10 @@ include_forks = false
 include_archived = false
 exclude = []
 create_missing = true
+force_push = false
 prune = false
+# Optional explicit target repo renames:
+# rename = { "Legacy.Repo" = "legacy-repo" }
 """
 
 _SSH_AUTH_SUCCESS_HINTS = (

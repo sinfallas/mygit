@@ -1,4 +1,4 @@
-"""Lock-free multi-provider mirroring engine with isolated bare directories (REQ-010..REQ-012)."""
+"""Lock-free multi-provider mirroring engine with safe fast-forward default (REQ-010..012, REQ-022)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,10 @@ from mygit.config import AppConfig, MirrorPipelineConfig
 from mygit.errors import ExitCode, MyGitError
 from mygit.git_runner import (
     MIRROR_REFSPECS,
+    SAFE_MIRROR_PUSH_REFSPECS,
     GitRunOptions,
+    classify_git_error,
+    is_non_fast_forward_error,
     ls_remote_refs,
     parse_ls_remote_refs,
     run_git,
@@ -28,17 +31,23 @@ from mygit.mirror_audit import (
     mirror_status,
     select_pipelines,
 )
-from mygit.providers import ProviderClient, RepoInfo, create_provider_client
+from mygit.providers import (
+    ProviderClient,
+    RepoInfo,
+    create_provider_client,
+    normalize_target_slug,
+)
 from mygit.safety import ensure_branch_not_protected, ensure_writable
 
 
 @dataclass(frozen=True)
 class MirrorSyncOptions:
-    """Options for mirror synchronization (REQ-010..REQ-012)."""
+    """Options for mirror synchronization (REQ-010..REQ-012, REQ-022)."""
 
     pipeline_name: str | None = None
     repo_filter: str | None = None
     dry_run: bool = False
+    force: bool = False
     prune: bool = False
     allow_protected: bool = False
     workers: int | None = None
@@ -93,53 +102,98 @@ def _bare_workdir(ctx: _MirrorContext, repo_name: str) -> Iterator[Path]:
 
 def _ensure_target_repo(
     repo: RepoInfo,
+    target_slug: str,
     target_client: ProviderClient,
-    *,
-    create_missing: bool,
-    dry_run: bool,
+    ctx: _MirrorContext,
 ) -> tuple[RepoInfo | None, str]:
-    existing = target_client.get_repo(repo.name)
+    existing = target_client.get_repo(target_slug)
     if existing is not None or not target_client.supports_api:
         return existing, "existing"
-    if not create_missing:
+    if not ctx.pipeline.create_missing:
         return None, "missing_skipped"
-    if dry_run:
+    if ctx.options.dry_run:
         return None, "would_create"
     created = target_client.create_repo(
-        repo.name, private=repo.private, description=repo.description
+        target_slug, private=repo.private, description=repo.description
     )
     return created, "created"
 
 
-def _check_prune_safety(
-    source_refs: dict[str, str], target_url: str, ctx: _MirrorContext
-) -> None:
-    target_refs = ctx.refs_fetcher(target_url, ctx.config.defaults.git_timeout_sec)
-    extra_refs = sorted(set(target_refs) - set(source_refs))
-    for ref in extra_refs:
+def _guard_protected_branches(refs: list[str], ctx: _MirrorContext) -> None:
+    for ref in refs:
         if ref.startswith("refs/heads/"):
             ensure_branch_not_protected(
                 ref, ctx.config.safety, allow_protected=ctx.options.allow_protected
             )
 
 
-def _push_bare_to_target(
-    bare_path: Path,
+def _changed_common_refs(
+    source_refs: dict[str, str], target_refs: dict[str, str]
+) -> list[str]:
+    common = set(target_refs) & set(source_refs)
+    return sorted(ref for ref in common if target_refs[ref] != source_refs[ref])
+
+
+def _check_destructive_guards(
     source_refs: dict[str, str],
     target_url: str,
     ctx: _MirrorContext,
+    flags: tuple[bool, bool],
 ) -> None:
-    effective_prune = ctx.options.prune or ctx.pipeline.prune
+    effective_prune, effective_force = flags
+    if not any(flags):
+        return
+    target_refs = ctx.refs_fetcher(target_url, ctx.config.defaults.git_timeout_sec)
     if effective_prune:
-        _check_prune_safety(source_refs, target_url, ctx)
-    cmd = ["push"]
-    if effective_prune:
-        cmd.append("--prune")
-    cmd.extend([target_url, *MIRROR_REFSPECS])
-    run_git_checked(
+        _guard_protected_branches(sorted(set(target_refs) - set(source_refs)), ctx)
+    if effective_force:
+        _guard_protected_branches(_changed_common_refs(source_refs, target_refs), ctx)
+
+
+def _handle_push_failure(detail: str, *, effective_force: bool) -> str:
+    if not effective_force and is_non_fast_forward_error(detail):
+        return detail
+    raise MyGitError(f"git push failed: {detail}", code=classify_git_error(detail))
+
+
+def _build_mirror_push_cmd(target_url: str, *, prune: bool, force: bool) -> list[str]:
+    refspecs = MIRROR_REFSPECS if force else SAFE_MIRROR_PUSH_REFSPECS
+    cmd = ["push", "--prune"] if prune else ["push"]
+    cmd.extend([target_url, *refspecs])
+    return cmd
+
+
+def _effective_push_flags(ctx: _MirrorContext) -> tuple[bool, bool]:
+    prune = bool(ctx.options.prune or ctx.pipeline.prune)
+    force = bool(ctx.options.force or ctx.pipeline.force_push)
+    return prune, force
+
+
+def _extract_push_detail(res: Any) -> str:
+    text = str(res.stderr).strip()
+    if text:
+        return text
+    alt = str(res.stdout).strip()
+    return alt if alt else "push failed"
+
+
+def _push_bare_to_target(
+    job: _RepoSyncJob,
+    target_url: str,
+    ctx: _MirrorContext,
+) -> str | None:
+    prune, force = _effective_push_flags(ctx)
+    _check_destructive_guards(job.source_refs, target_url, ctx, (prune, force))
+    cmd = _build_mirror_push_cmd(target_url, prune=prune, force=force)
+    res = run_git(
         cmd,
-        GitRunOptions(cwd=bare_path, timeout_sec=ctx.config.defaults.git_timeout_sec),
+        GitRunOptions(
+            cwd=job.bare_path, timeout_sec=ctx.config.defaults.git_timeout_sec
+        ),
     )
+    if res.returncode == 0:
+        return None
+    return _handle_push_failure(_extract_push_detail(res), effective_force=force)
 
 
 def _pending_state_row(base_row: dict[str, Any], state: str) -> dict[str, Any]:
@@ -148,29 +202,46 @@ def _pending_state_row(base_row: dict[str, Any], state: str) -> dict[str, Any]:
     return {**base_row, "status": "SKIPPED", "reason": "MISSING_IN_TARGET"}
 
 
+def _base_target_row(
+    repo_name: str, target_name: str, target_slug: str
+) -> dict[str, Any]:
+    row: dict[str, Any] = {"repo": repo_name, "target": target_name}
+    if target_slug != repo_name:
+        row["target_repo"] = target_slug
+    return row
+
+
+def _finalize_push_row(
+    base_row: dict[str, Any], diverged_detail: str | None, state: str
+) -> dict[str, Any]:
+    if diverged_detail is not None:
+        return {
+            **base_row,
+            "status": "DIVERGED",
+            "error": diverged_detail,
+            "exit_code": int(ExitCode.PARTIAL_FAILURE),
+        }
+    created = state == "created"
+    status = "CREATED_AND_SYNCED" if created else "SYNCED"
+    return {**base_row, "status": status, "created": created}
+
+
 def _sync_target_result(
     job: _RepoSyncJob,
     target_client: ProviderClient,
     ctx: _MirrorContext,
 ) -> dict[str, Any]:
-    target_repo, state = _ensure_target_repo(
-        job.repo,
-        target_client,
-        create_missing=ctx.pipeline.create_missing,
-        dry_run=ctx.options.dry_run,
+    target_slug = normalize_target_slug(
+        job.repo.name, target_client.config.provider_type, ctx.pipeline.rename_map()
     )
-    base_row: dict[str, Any] = {
-        "repo": job.repo.name,
-        "target": target_client.config.name,
-    }
+    target_repo, state = _ensure_target_repo(job.repo, target_slug, target_client, ctx)
+    base_row = _base_target_row(job.repo.name, target_client.config.name, target_slug)
     if state in {"missing_skipped", "would_create"}:
         return _pending_state_row(base_row, state)
     if ctx.options.dry_run or target_repo is None:
         return {**base_row, "status": "WOULD_SYNC"}
-    _push_bare_to_target(job.bare_path, job.source_refs, target_repo.ssh_url, ctx)
-    created = state == "created"
-    status = "CREATED_AND_SYNCED" if created else "SYNCED"
-    return {**base_row, "status": status, "created": created}
+    diverged = _push_bare_to_target(job, target_repo.ssh_url, ctx)
+    return _finalize_push_row(base_row, diverged, state)
 
 
 def _sync_target_for_repo(
@@ -288,12 +359,13 @@ _STATUS_BUCKETS: dict[str, str] = {
     "SKIPPED": "skipped",
     "WOULD_SYNC": "skipped",
     "WOULD_CREATE": "skipped",
+    "DIVERGED": "diverged",
     "FAILED": "failed",
 }
 
 
 def _tally_results(items: list[dict[str, Any]]) -> dict[str, int]:
-    counts = {"synced": 0, "created": 0, "skipped": 0, "failed": 0}
+    counts = {"synced": 0, "created": 0, "skipped": 0, "diverged": 0, "failed": 0}
     for item in items:
         bucket = _STATUS_BUCKETS.get(str(item["status"]))
         if bucket is not None:
@@ -303,16 +375,16 @@ def _tally_results(items: list[dict[str, Any]]) -> dict[str, int]:
     return counts
 
 
-def _extract_failed_codes(items: list[dict[str, Any]]) -> list[Any]:
-    return [i.get("exit_code") for i in items if i["status"] == "FAILED"]
+def _extract_error_codes(items: list[dict[str, Any]]) -> list[Any]:
+    return [i.get("exit_code") for i in items if i["status"] in {"FAILED", "DIVERGED"}]
 
 
 def _resolve_sync_exit_code(items: list[dict[str, Any]]) -> ExitCode:
-    failed_codes = _extract_failed_codes(items)
-    if not failed_codes:
+    error_codes = _extract_error_codes(items)
+    if not error_codes:
         return ExitCode.OK
     guardrail = int(ExitCode.GUARDRAIL_BLOCKED)
-    if set(failed_codes) == {guardrail}:
+    if set(error_codes) == {guardrail}:
         return ExitCode.GUARDRAIL_BLOCKED
     return ExitCode.PARTIAL_FAILURE
 
@@ -324,7 +396,7 @@ def mirror_sync(
     client_factory: ClientFactory = create_provider_client,
     refs_fetcher: RefsFetcher = ls_remote_refs,
 ) -> dict[str, Any]:
-    """Synchronize mirror pipelines with per-run isolation and fault isolation (REQ-010..012)."""
+    """Synchronize mirror pipelines with safe fast-forward default (REQ-010..012, REQ-022)."""
     if not options.dry_run:
         ensure_writable(config.safety, "mirror sync")
     pipelines = select_pipelines(config, options.pipeline_name)

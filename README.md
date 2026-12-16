@@ -1,8 +1,5 @@
 # mygit v2
 
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/sinfallas/mygit)
-[![GitHub license](https://sinfallas.files.wordpress.com/2016/02/gpl.png)](https://github.com/sinfallas/mygit/blob/master/LICENSE)
-
 A zero-dependency **Python 3.11+ stdlib** CLI for daily Git workflows, multi-remote pushes, direction-agnostic GitHub/GitLab repository mirroring (cloud and self-hosted), and token-efficient AI coding agent automation.
 
 ## Requirements
@@ -14,7 +11,9 @@ A zero-dependency **Python 3.11+ stdlib** CLI for daily Git workflows, multi-rem
 
 ```bash
 pip install --no-build-isolation .
-# Or run directly from the repository:
+# Or execute directly via the root launcher:
+./mygit --help
+# Or invoke as a Python module:
 PYTHONPATH=src python3 -m mygit --help
 ```
 
@@ -24,7 +23,7 @@ PYTHONPATH=src python3 -m mygit --help
    ```bash
    mygit init
    ```
-2. Export API tokens (never stored in `.git/config` or printed in logs):
+2. Provide API tokens via environment variables (or `token_file` with `0600` permissions / `token_cmd` argument list in `config.toml`; never stored in `.git/config` or printed in logs):
    ```bash
    export MYGIT_GITHUB_TOKEN="..."
    export MYGIT_GITLAB_TOKEN="..."
@@ -73,6 +72,9 @@ base_url = "https://api.github.com"
 git_host = "github.com"
 username = "sinfallas"
 token_env = "MYGIT_GITHUB_TOKEN"
+# Optional fallbacks (precedence: token_env -> token_file -> token_cmd)
+# token_file = "~/.config/mygit/github.token"  # must be chmod 0600
+# token_cmd = ["pass", "show", "tokens/github"]
 
 [[mirrors]]
 name = "selfhosted-to-github"
@@ -83,6 +85,9 @@ include_forks = false
 include_archived = false
 create_missing = true
 prune = false
+force_push = false
+# Optional explicit target repository renames (source_name = "target-slug")
+# rename = { "Legacy.Repo" = "legacy-repo" }
 ```
 
 ## Command Reference
@@ -90,7 +95,7 @@ prune = false
 ### Daily Workflows & Maintenance
 | Command | Description |
 | :--- | :--- |
-| `mygit up [msg]` / `up-all [msg]` | Runs `[safety]` checks, commits only when dirty, and pushes (`--sign`, `--tags`, `--all-remotes`, `--dry-run`, `--allow-risky`, `--quiet-ok`). |
+| `mygit up [msg]` / `up-all [msg]` | Runs `[safety]` checks, commits only when dirty, and pushes `HEAD` by default (`--staged`, `--sign`, `--tags`, `--all-remotes`, `--all-branches`, `--dry-run`, `--allow-risky`, `--quiet-ok`). |
 | `mygit sup [msg]` / `sup-all [msg]` | GPG-signed (`-S`) alias of `up` / `up-all`. |
 | `mygit refresh` / `refresh-all` | Runs `git fetch --all --tags --prune` and `git pull --rebase --autostash` (`--dry-run`, `--quiet-ok`). |
 | `mygit unlock` / `unlock-all` | Deletes stale `*.lock` files strictly inside `.git/` (never touches working-tree lockfiles). |
@@ -108,10 +113,10 @@ prune = false
 ### Multi-Remote & Mirroring
 | Command | Description |
 | :--- | :--- |
-| `mygit push [--all-remotes \| --remotes a,b] [--tags] [--retry-failed] [--quiet-ok]` | Pushes to multiple remotes, persisting failures for selective retries. |
+| `mygit push [--all-remotes \| --remotes a,b] [--all-branches] [--tags] [--retry-failed] [--quiet-ok]` | Pushes the current branch (`HEAD`, setting upstream with `-u` if absent) by default unless `--all-branches` is passed, persisting failed remotes for selective retries. |
 | `mygit remotes sync [--providers a,b] [--dry-run] [--force]` | Aligns local SSH remotes with `config.toml` without overwriting conflicts unless `--force` is passed. |
-| `mygit mirror status [pipeline] [--repo X]` | Read-only drift audit (`IN_SYNC`, `OUT_OF_DATE`, `MISSING_IN_TARGET`, `EMPTY_SOURCE`). |
-| `mygit mirror sync [pipeline] [--repo X] [--dry-run] [--prune] [--cache-dir PATH] [--quiet-ok]` | Uses isolated per-run bare directories by default (safe for unrestricted parallel runs), creates missing targets preserving visibility, and pushes explicit `refs/heads/*` + `refs/tags/*` excluding `refs/pull/*` and `refs/merge-requests/*`. |
+| `mygit mirror status [pipeline] [--repo X]` | Read-only drift audit (`IN_SYNC`, `OUT_OF_DATE`, `MISSING_IN_TARGET`, `EMPTY_SOURCE`) honoring `rename` and GitLab slug normalization. |
+| `mygit mirror sync [pipeline] [--repo X] [--dry-run] [--force] [--prune] [--cache-dir PATH] [--quiet-ok]` | Uses isolated per-run bare directories by default (safe for parallel runs), pushes fast-forward safe `refs/heads/*` + `refs/tags/*` (reporting `DIVERGED` unless `--force` / `force_push = true` with protected-branch guards), retries transient HTTP `429`/`5xx`, and creates missing targets preserving visibility. |
 
 ### Token-Efficient AI Agent Features
 | Command / Flag | Description |
@@ -119,8 +124,9 @@ prune = false
 | `--json` / `--pretty` | Universal minified JSON envelope (`schema_version`, `command`, `ok`, `exit_code`, `data`) omitting empty `errors`/`hints` to cut LLM token overhead; pass `--pretty` for indented output. |
 | `--quiet-ok` | Pass-Quiet / Fail-Verbose mode on mutating commands: minimal summary on success, full diagnostics on failure. |
 | `mygit context [--recent N] [--with-diff-stat] --json` | Single-call compact snapshot (`<= 4 KB`) replacing 5–6 separate `git` commands. |
-| `mygit diff-summary [--base REF] [--staged] [--max-bytes 4096] --json` | File `+ins/-del` counts + hunk headers (`@@ ... @@`) excluding lockfiles and binaries under a strict byte cap. |
+| `mygit diff-summary [--base REF] [--staged] [--max-bytes 4096] --json` | File `+ins/-del` counts + hunk headers (`@@ ... @@`) for tracked diffs plus untracked files (when not `--staged`/`--base`), excluding lockfiles and binaries under a strict byte cap. |
 | `mygit log-compact [-n 10] [--since REF] [--max-bytes 2048] --json` | Single-line `sha7\|YYYY-MM-DD\|author\|subject` log under a strict byte cap. |
+| `mygit status-all [--only-dirty] [--max-bytes 4096] --json` | Read-only multi-repository status summary across immediate subdirectories (`repo`, `branch`, `dirty`, `ahead`, `behind`, `counts`) under a strict byte cap. |
 | `mygit capabilities --json` | Machine-readable discovery of commands, flags, exit codes, and active `[safety]` policy. |
 | Guardrails & Non-TTY Fail-Fast | Automatically injects `GIT_TERMINAL_PROMPT=0` and SSH `BatchMode=yes` when non-interactive; `MYGIT_READ_ONLY=1` blocks all mutations with exit code `6`. |
 

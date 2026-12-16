@@ -1,4 +1,4 @@
-"""Read-only drift audit between mirror source and targets (REQ-009)."""
+"""Read-only drift audit between mirror source and targets (REQ-009, REQ-024)."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from mygit.providers import (
     RepoInfo,
     create_provider_client,
     filter_repos,
+    normalize_target_slug,
 )
 
 ClientFactory = Callable[[ProviderConfig, int], ProviderClient]
@@ -26,6 +27,13 @@ class MirrorStatusOptions:
 
     pipeline_name: str | None = None
     repo_filter: str | None = None
+
+
+@dataclass(frozen=True)
+class _AuditContext:
+    pipeline: MirrorPipelineConfig
+    refs_fetcher: RefsFetcher
+    git_timeout: int
 
 
 def select_pipelines(
@@ -93,21 +101,26 @@ def _inspect_repo_against_target(
     repo: RepoInfo,
     source_refs: dict[str, str],
     target_client: ProviderClient,
-    ctx: tuple[RefsFetcher, int],
+    ctx: _AuditContext,
 ) -> dict[str, Any]:
-    refs_fetcher, timeout_sec = ctx
+    target_slug = normalize_target_slug(
+        repo.name, target_client.config.provider_type, ctx.pipeline.rename_map()
+    )
     try:
-        target_repo = target_client.get_repo(repo.name)
+        target_repo = target_client.get_repo(target_slug)
         status, details = _classify_target_status(
-            source_refs, target_repo, refs_fetcher, timeout_sec
+            source_refs, target_repo, ctx.refs_fetcher, ctx.git_timeout
         )
-        return {
+        row: dict[str, Any] = {
             "repo": repo.name,
             "target": target_client.config.name,
             "status": status,
             "private": repo.private,
             **details,
         }
+        if target_slug != repo.name:
+            row["target_repo"] = target_slug
+        return row
     except MyGitError as exc:
         return {
             "repo": repo.name,
@@ -120,11 +133,12 @@ def _inspect_repo_against_target(
 def _audit_single_repo(
     repo: RepoInfo,
     target_clients: list[ProviderClient],
-    ctx: tuple[RefsFetcher, int],
+    ctx: _AuditContext,
 ) -> list[dict[str, Any]]:
-    refs_fetcher, git_timeout = ctx
     try:
-        source_refs = {} if repo.empty else refs_fetcher(repo.ssh_url, git_timeout)
+        source_refs = (
+            {} if repo.empty else ctx.refs_fetcher(repo.ssh_url, ctx.git_timeout)
+        )
     except MyGitError as exc:
         return [
             {
@@ -149,17 +163,19 @@ def _audit_pipeline(
 ) -> dict[str, Any]:
     client_factory, refs_fetcher = deps
     timeout = config.defaults.http_timeout_sec
-    git_timeout = config.defaults.git_timeout_sec
     source_client = client_factory(config.providers[pipeline.source], timeout)
     target_clients = [
         client_factory(config.providers[name], timeout) for name in pipeline.targets
     ]
     repos = discover_source_repos(source_client, pipeline, options.repo_filter)
+    audit_ctx = _AuditContext(
+        pipeline=pipeline,
+        refs_fetcher=refs_fetcher,
+        git_timeout=config.defaults.git_timeout_sec,
+    )
     entries: list[dict[str, Any]] = []
     for repo in repos:
-        entries.extend(
-            _audit_single_repo(repo, target_clients, (refs_fetcher, git_timeout))
-        )
+        entries.extend(_audit_single_repo(repo, target_clients, audit_ctx))
     return {
         "pipeline": pipeline.name,
         "source": pipeline.source,

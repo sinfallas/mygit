@@ -1,19 +1,26 @@
-"""Base provider contract and stdlib HTTP(S) JSON client (REQ-002, REQ-008)."""
+"""Base provider contract, backoff HTTP(S) JSON client, and slug mapping (REQ-002, REQ-008, REQ-024)."""
 
 from __future__ import annotations
 
 import fnmatch
 import http.client
 import json
+import re
 import ssl
+import time
 from abc import ABC, abstractmethod
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import SplitResult, urlsplit
 
 from mygit.config import MirrorPipelineConfig, ProviderConfig
 from mygit.errors import AuthNetworkError, redact_secrets
+
+TRANSIENT_HTTP_STATUSES = frozenset({429, 502, 503, 504})
+MAX_HTTP_ATTEMPTS = 3
+MAX_RETRY_DELAY_SEC = 10.0
+_GITLAB_SLUG_BAD_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
 @dataclass(frozen=True)
@@ -125,9 +132,7 @@ def _read_http_response(resp: http.client.HTTPResponse) -> HttpResponse:
     return HttpResponse(status=resp.status, headers=norm_headers, body=raw_body)
 
 
-def http_json_request(spec: HttpRequestSpec) -> HttpResponse:
-    """Execute an HTTP(S) request via http.client without file:// exposure (REQ-002, REQ-008)."""
-    parsed = _validate_request_url(spec)
+def _single_http_call(parsed: SplitResult, spec: HttpRequestSpec) -> HttpResponse:
     base_path = parsed.path if parsed.path else "/"
     path = f"{base_path}?{parsed.query}" if parsed.query else base_path
     body_bytes, req_headers = _encode_body_and_headers(spec)
@@ -140,6 +145,35 @@ def http_json_request(spec: HttpRequestSpec) -> HttpResponse:
         raise AuthNetworkError(f"Network error calling API: {safe_msg}") from exc
     finally:
         conn.close()
+
+
+def retry_delay_sec(headers: Mapping[str, str], attempt: int) -> float:
+    """Compute bounded backoff honoring numeric Retry-After <= 10s (REQ-024)."""
+    raw_retry = headers.get("retry-after", "").strip()
+    if raw_retry:
+        try:
+            return min(max(0.0, float(raw_retry)), MAX_RETRY_DELAY_SEC)
+        except ValueError:
+            pass
+    return float(min(0.5 * (2.0**attempt), MAX_RETRY_DELAY_SEC))
+
+
+def http_json_request(
+    spec: HttpRequestSpec,
+    *,
+    max_attempts: int = MAX_HTTP_ATTEMPTS,
+    sleeper: Callable[[float], None] = time.sleep,
+) -> HttpResponse:
+    """Execute HTTP(S) request with bounded backoff on 429/502/503/504 (REQ-002, REQ-024)."""
+    parsed = _validate_request_url(spec)
+    attempts = max(1, max_attempts)
+    last_response = _single_http_call(parsed, spec)
+    for attempt in range(attempts - 1):
+        if last_response.status not in TRANSIENT_HTTP_STATUSES:
+            return last_response
+        sleeper(retry_delay_sec(last_response.headers, attempt))
+        last_response = _single_http_call(parsed, spec)
+    return last_response
 
 
 def ensure_http_ok(
@@ -163,6 +197,31 @@ def ensure_http_ok(
         raise AuthNetworkError(
             f"Provider '{provider_name}' returned invalid JSON."
         ) from exc
+
+
+def _strip_gitlab_suffix(slug: str) -> str:
+    lower = slug.lower()
+    if lower.endswith(".git"):
+        return slug[:-4]
+    if lower.endswith(".atom"):
+        return slug[:-5]
+    return slug
+
+
+def normalize_target_slug(
+    source_name: str,
+    target_type: str,
+    rename_map: Mapping[str, str] | None = None,
+) -> str:
+    """Resolve target repo slug using explicit rename map and GitLab rules (REQ-024)."""
+    if rename_map and source_name in rename_map:
+        return rename_map[source_name]
+    if target_type != "gitlab":
+        return source_name
+    cleaned = _GITLAB_SLUG_BAD_RE.sub("-", source_name)
+    cleaned = _strip_gitlab_suffix(cleaned.strip("-."))
+    cleaned = cleaned.strip("-.")
+    return cleaned if cleaned else "repo"
 
 
 def _matches_any_glob(name: str, patterns: tuple[str, ...]) -> bool:

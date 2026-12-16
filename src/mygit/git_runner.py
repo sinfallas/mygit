@@ -17,6 +17,16 @@ MIRROR_REFSPECS: tuple[str, ...] = (
     "+refs/heads/*:refs/heads/*",
     "+refs/tags/*:refs/tags/*",
 )
+SAFE_MIRROR_PUSH_REFSPECS: tuple[str, ...] = (
+    "refs/heads/*:refs/heads/*",
+    "refs/tags/*:refs/tags/*",
+)
+_DIVERGED_TOKENS = (
+    "non-fast-forward",
+    "fetch first",
+    "updates were rejected",
+    "already exists",
+)
 _SSH_BATCH_FLAGS = "-o BatchMode=yes -o ConnectTimeout=15"
 _AUTH_ERROR_TOKENS = (
     "permission denied",
@@ -123,6 +133,12 @@ def run_git(args: Sequence[str], options: GitRunOptions | None = None) -> GitRes
         stderr=redact_secrets(completed.stderr, opts.secrets_to_redact),
         duration_ms=elapsed_ms,
     )
+
+
+def is_non_fast_forward_error(stderr: str) -> bool:
+    """Return True if Git push stderr indicates non-fast-forward divergence (REQ-022)."""
+    lower = stderr.lower()
+    return any(token in lower for token in _DIVERGED_TOKENS)
 
 
 def classify_git_error(stderr: str) -> ExitCode:

@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from mygit import SCHEMA_VERSION, __version__
 from mygit.ai_views import (
     LogCompactOptions,
     collect_diff_stat_totals,
@@ -16,6 +15,7 @@ from mygit.ai_views import (
 from mygit.config import AppConfig
 from mygit.errors import EXIT_CODE_DESCRIPTIONS, ConfigError
 from mygit.git_runner import GitRunOptions, is_git_repo, list_remotes, run_git
+from mygit.version import SCHEMA_VERSION, __version__
 
 MAX_CONTEXT_BYTES = 4096
 
@@ -27,6 +27,8 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
             "--sign",
             "--tags",
             "--all-remotes",
+            "--all-branches",
+            "--staged",
             "--dry-run",
             "--allow-risky",
             "--quiet-ok",
@@ -41,6 +43,8 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
             "--sign",
             "--tags",
             "--all-remotes",
+            "--all-branches",
+            "--staged",
             "--dry-run",
             "--allow-risky",
             "--quiet-ok",
@@ -54,6 +58,8 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
         "flags": [
             "--tags",
             "--all-remotes",
+            "--all-branches",
+            "--staged",
             "--dry-run",
             "--allow-risky",
             "--quiet-ok",
@@ -67,6 +73,8 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
         "flags": [
             "--tags",
             "--all-remotes",
+            "--all-branches",
+            "--staged",
             "--dry-run",
             "--allow-risky",
             "--quiet-ok",
@@ -96,6 +104,7 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
         "flags": [
             "--all-remotes",
             "--remotes",
+            "--all-branches",
             "--tags",
             "--dry-run",
             "--retry-failed",
@@ -138,6 +147,7 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
         "flags": [
             "--repo",
             "--dry-run",
+            "--force",
             "--prune",
             "--allow-protected",
             "--workers",
@@ -168,6 +178,11 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
         "name": "log-compact",
         "mutates": False,
         "flags": ["-n", "--since", "--max-bytes", "--json", "--pretty"],
+    },
+    {
+        "name": "status-all",
+        "mutates": False,
+        "flags": ["--only-dirty", "--max-bytes", "--json", "--pretty"],
     },
     {"name": "capabilities", "mutates": False, "flags": ["--json", "--pretty"]},
 )

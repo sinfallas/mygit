@@ -1,4 +1,4 @@
-.PHONY: qa-lint qa-unit qa-integration qa-ci certify qa-all clean-cache clean qa-clean
+.PHONY: qa-lint qa-unit qa-integration qa-live-smoke qa-ci certify qa-all clean-cache clean qa-clean
 
 COMPOSE_FILE ?= docker-compose.qa.yml
 SERVICE_NAME ?= qa-backend
@@ -15,8 +15,8 @@ qa-lint:
 		ruff check src/ tests/ && \
 		ruff format --check src/ tests/ && \
 		mypy --strict --cache-dir=/tmp/mypy-cache src/ && \
-		cc_out="$$(radon cc --min B src/)" && test -z "$$cc_out" && \
-		mi_out="$$(radon mi --min B src/)" && test -z "$$mi_out" && \
+		cc_out="$$(radon cc --min B -s src/)" && if [ -n "$$cc_out" ]; then echo "$$cc_out" >&2; exit 1; fi && \
+		mi_out="$$(radon mi --min B -s src/)" && if [ -n "$$mi_out" ]; then echo "$$mi_out" >&2; exit 1; fi && \
 		bandit -c pyproject.toml -q -r src/'
 
 qa-unit:
@@ -28,6 +28,13 @@ qa-integration:
 	@echo "🧪 [11X] Running Local Integration Tests (bare Git repos + local HTTP mock)..."
 	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" -e COVERAGE_FILE=/tmp/.coverage -e PYTHONPATH=/app/src $(SERVICE_NAME) bash -euo pipefail -c '\
 		pytest -q --tb=short -o cache_dir=/tmp/pytest-cache -m "integration" --no-cov'
+
+qa-live-smoke:
+	@echo "🌐 [11X] Running Opt-In Live Sandbox Smoke Tests (requires MYGIT_LIVE_TEST=1 & MYGIT_GITHUB_TOKEN)..."
+	@docker run --rm --restart=no --cap-drop=ALL --security-opt=no-new-privileges:true -u "$(QA_UID):$(QA_GID)" \
+		-e HOME=/tmp -e PYTHONPATH=/app/src -e MYGIT_LIVE_TEST="$${MYGIT_LIVE_TEST:-0}" -e MYGIT_GITHUB_TOKEN="$${MYGIT_GITHUB_TOKEN:-}" \
+		-v "$(PROJECT_DIR):/app:ro" -w /app sinfallas/base-python-uv:3.15@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653 \
+		pytest -q --tb=short -o cache_dir=/tmp/pytest-cache -m live --no-cov tests/live/sandbox_github.live.py
 
 qa-ci: qa-lint qa-unit qa-integration
 	@echo "✅ [11X] Local Pre-Commit QA Parity (lint + unit + integration) passed."

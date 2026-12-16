@@ -10,6 +10,7 @@ from typing import Any
 
 from mygit.errors import ConfigError
 from mygit.git_runner import GitRunOptions, is_git_repo, run_git
+from mygit.status_views import StatusAllOptions, collect_status_all
 
 DEFAULT_IGNORED_DIFF_GLOBS: tuple[str, ...] = (
     "package-lock.json",
@@ -25,6 +26,7 @@ DEFAULT_IGNORED_DIFF_GLOBS: tuple[str, ...] = (
     "*.min.css",
     "*.map",
 )
+_BINARY_SNIFF_BYTES = 8192
 
 
 @dataclass(frozen=True)
@@ -120,6 +122,17 @@ def _fit_items_in_budget(
     return {**template, key: kept, "truncated": truncated}
 
 
+def _fetch_hunk_map(
+    repo: Path, paths: list[str], options: DiffSummaryOptions
+) -> dict[str, list[str]]:
+    args = _build_diff_base_args(
+        ["-U0", "--no-color"], staged=options.staged, base=options.base
+    )
+    args.extend(["--", *paths])
+    res = run_git(args, GitRunOptions(cwd=repo))
+    return _extract_hunks_by_file(res.stdout) if res.returncode == 0 else {}
+
+
 def _attach_hunks(
     repo: Path,
     files: list[dict[str, Any]],
@@ -127,13 +140,7 @@ def _attach_hunks(
 ) -> None:
     if not files:
         return
-    paths = [str(f["path"]) for f in files]
-    args = _build_diff_base_args(
-        ["-U0", "--no-color"], staged=options.staged, base=options.base
-    )
-    args.extend(["--", *paths])
-    res = run_git(args, GitRunOptions(cwd=repo))
-    hunk_map = _extract_hunks_by_file(res.stdout) if res.returncode == 0 else {}
+    hunk_map = _fetch_hunk_map(repo, [str(f["path"]) for f in files], options)
     for entry in files:
         entry["hunks"] = hunk_map.get(str(entry["path"]), [])[:10]
 
@@ -152,8 +159,71 @@ def _parse_numstat_output(
     return files, skipped
 
 
+def _inspect_untracked_file(
+    repo: Path, rel_path: str, *, include_lockfiles: bool
+) -> tuple[str, dict[str, Any] | None]:
+    if not include_lockfiles and _is_ignored_lockfile(rel_path):
+        return "lockfile", None
+    full = repo / rel_path
+    try:
+        raw = full.read_bytes()
+    except OSError:
+        return "ignore", None
+    if b"\x00" in raw[:_BINARY_SNIFF_BYTES]:
+        return "binary", None
+    return "keep", {
+        "path": rel_path,
+        "ins": len(raw.splitlines()),
+        "del": 0,
+        "untracked": True,
+        "hunks": [],
+    }
+
+
+def _list_untracked_paths(repo: Path) -> list[str]:
+    res = run_git(
+        ["ls-files", "--others", "--exclude-standard"], GitRunOptions(cwd=repo)
+    )
+    if res.returncode != 0:
+        return []
+    return sorted(p.strip() for p in res.stdout.splitlines() if p.strip())
+
+
+def _collect_untracked_files(
+    repo: Path, *, include_lockfiles: bool
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    entries: list[dict[str, Any]] = []
+    skipped = {"binary": 0, "lockfile": 0}
+    for rel_path in _list_untracked_paths(repo):
+        kind, item = _inspect_untracked_file(
+            repo, rel_path, include_lockfiles=include_lockfiles
+        )
+        if kind == "keep" and item is not None:
+            entries.append(item)
+        elif kind in skipped:
+            skipped[kind] += 1
+    return entries, skipped
+
+
+def _append_untracked_if_needed(
+    repo: Path,
+    files: list[dict[str, Any]],
+    skipped: dict[str, int],
+    options: DiffSummaryOptions,
+) -> int:
+    if options.staged or options.base:
+        return 0
+    untracked, u_skip = _collect_untracked_files(
+        repo, include_lockfiles=options.include_lockfiles
+    )
+    files.extend(untracked)
+    skipped["binary"] += u_skip["binary"]
+    skipped["lockfile"] += u_skip["lockfile"]
+    return len(untracked)
+
+
 def collect_diff_summary(repo: Path, options: DiffSummaryOptions) -> dict[str, Any]:
-    """Collect compact diff summary excluding lockfiles/binaries within max_bytes (REQ-020)."""
+    """Collect compact diff summary including untracked files within max_bytes (REQ-020)."""
     if not is_git_repo(repo):
         raise ConfigError(f"Directory is not a valid Git repository: {repo}")
     if options.max_bytes < 128:
@@ -166,8 +236,10 @@ def collect_diff_summary(repo: Path, options: DiffSummaryOptions) -> dict[str, A
         res.stdout, include_lockfiles=options.include_lockfiles
     )
     _attach_hunks(repo, files, options)
+    untracked_count = _append_untracked_if_needed(repo, files, skipped, options)
     template: dict[str, Any] = {
         "files_total": len(files),
+        "untracked_total": untracked_count,
         "ins_total": sum(int(f["ins"]) for f in files),
         "del_total": sum(int(f["del"]) for f in files),
         "skipped_lockfiles": skipped["lockfile"],
@@ -177,7 +249,7 @@ def collect_diff_summary(repo: Path, options: DiffSummaryOptions) -> dict[str, A
 
 
 def collect_diff_stat_totals(repo: Path) -> dict[str, int]:
-    """Return compact tracked diff totals for enriched context snapshots (REQ-016)."""
+    """Return compact diff totals for enriched context snapshots (REQ-016)."""
     summary = collect_diff_summary(repo, DiffSummaryOptions(max_bytes=2048))
     return {
         "files": int(summary["files_total"]),
@@ -213,3 +285,15 @@ def collect_log_compact(repo: Path, options: LogCompactOptions) -> dict[str, Any
     )
     result["total_returned"] = len(result["commits"])
     return result
+
+
+__all__ = [
+    "DEFAULT_IGNORED_DIFF_GLOBS",
+    "DiffSummaryOptions",
+    "LogCompactOptions",
+    "StatusAllOptions",
+    "collect_diff_stat_totals",
+    "collect_diff_summary",
+    "collect_log_compact",
+    "collect_status_all",
+]

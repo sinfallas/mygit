@@ -28,6 +28,7 @@ pythonpath = ["src", "tests"]
 addopts = "--import-mode=importlib --strict-markers --cov=src/mygit --cov-branch --cov-fail-under=95 --cov-report=term-missing"
 markers = [
     "integration: Integration tests using local bare Git repositories and local HTTP stubs",
+    "live: Opt-in live smoke tests against disposable sandbox repositories (never run offline)",
 ]
 testpaths = ["tests"]
 filterwarnings = [

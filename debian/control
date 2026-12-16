@@ -1,0 +1,15 @@
+Source: mygit
+Section: metapackages
+Priority: standard
+Maintainer: Jesus Palencia <sinfallas@gmail.com>
+Build-Depends: debhelper-compat (= 13), dh-python, pybuild-plugin-pyproject, python3-all, python3-setuptools
+Standards-Version: 3.9.5
+Homepage: https://sinfallas.org/
+
+Package: mygit
+Architecture: all
+Depends: nano, python3 (>= 3.11), git, gnupg, ssh, ${python3:Depends}, ${misc:Depends}
+Description: My Git
+ Homepage: https://sinfallas.org/
+ Bugs: https://github.com/sinfallas/mygit/issues
+ Script para automatizar tareas comunes al usar git

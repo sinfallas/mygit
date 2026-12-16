@@ -117,10 +117,22 @@ class GitLabProvider(ProviderClient):
         data = ensure_http_ok(resp, provider_name=self.config.name, secrets=(token,))
         return self._to_repo_info(data)
 
-    def _resolve_namespace_id(self) -> int | None:
-        search = quote(self.config.namespace, safe="")
+    def _lookup_direct_namespace_id(self, encoded_ns: str) -> int | None:
         resp, token = self._raw_request(
-            "GET", f"{self._api_base}/namespaces?search={search}"
+            "GET", f"{self._api_base}/namespaces/{encoded_ns}"
+        )
+        if resp.status == 404:
+            return None
+        data = ensure_http_ok(resp, provider_name=self.config.name, secrets=(token,))
+        return int(data["id"]) if isinstance(data, dict) and "id" in data else None
+
+    def _resolve_namespace_id(self) -> int | None:
+        encoded = quote(self.config.namespace, safe="")
+        direct_id = self._lookup_direct_namespace_id(encoded)
+        if direct_id is not None:
+            return direct_id
+        resp, token = self._raw_request(
+            "GET", f"{self._api_base}/namespaces?search={encoded}&per_page=100"
         )
         data = ensure_http_ok(resp, provider_name=self.config.name, secrets=(token,))
         target = self.config.namespace.lower()

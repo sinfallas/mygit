@@ -8,8 +8,8 @@ import sys
 from dataclasses import dataclass, field
 from typing import Any, TextIO
 
-from mygit import SCHEMA_VERSION
 from mygit.errors import ExitCode, MyGitError, redact_secrets
+from mygit.version import SCHEMA_VERSION
 
 _ANSI_GREEN = "\033[1;92m"
 _ANSI_RED = "\033[0;31m"

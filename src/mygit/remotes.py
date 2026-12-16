@@ -26,6 +26,7 @@ class PushOptions:
 
     all_remotes: bool = False
     remotes: tuple[str, ...] = ()
+    all_branches: bool = False
     tags: bool = False
     dry_run: bool = False
     retry_failed: bool = False
@@ -115,6 +116,24 @@ def _run_git_push_step(
     return False, res.duration_ms, err
 
 
+def _has_upstream(repo: Path) -> bool:
+    res = run_git(
+        ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
+        GitRunOptions(cwd=repo),
+    )
+    return res.returncode == 0
+
+
+def _build_branch_push_args(
+    repo: Path, remote: str, *, all_branches: bool
+) -> list[str]:
+    if all_branches:
+        return ["push", remote, "--all"]
+    if not _has_upstream(repo):
+        return ["push", "-u", remote, "HEAD"]
+    return ["push", remote, "HEAD"]
+
+
 def _push_single_remote(
     repo: Path, remote: str, url: str, options: PushOptions
 ) -> dict[str, Any]:
@@ -126,10 +145,9 @@ def _push_single_remote(
             "duration_ms": 0,
             "error": "",
         }
-    ok_all, duration, err = _run_git_push_step(
-        repo, ["push", remote, "--all"], options.timeout_sec
-    )
-    if not ok_all:
+    push_args = _build_branch_push_args(repo, remote, all_branches=options.all_branches)
+    ok_main, duration, err = _run_git_push_step(repo, push_args, options.timeout_sec)
+    if not ok_main:
         return {
             "remote": remote,
             "url": url,

@@ -8,12 +8,13 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, NoReturn
 
-from mygit import __version__
 from mygit.ai_views import (
     DiffSummaryOptions,
     LogCompactOptions,
+    StatusAllOptions,
     collect_diff_summary,
     collect_log_compact,
+    collect_status_all,
 )
 from mygit.config import AppConfig, load_config
 from mygit.context import ContextOptions, collect_capabilities, collect_repo_context
@@ -54,6 +55,7 @@ from mygit.reporting import (
     outcome_from_error,
 )
 from mygit.safety import ensure_writable
+from mygit.version import __version__
 
 HandlerFn = Callable[[argparse.Namespace, AppConfig, Path], CommandOutcome]
 
@@ -95,6 +97,16 @@ def _add_up_flags(parser: argparse.ArgumentParser, *, default_sign: bool) -> Non
     parser.add_argument("--tags", action="store_true", help="Push tags as well")
     parser.add_argument(
         "--all-remotes", action="store_true", help="Push to all configured remotes"
+    )
+    parser.add_argument(
+        "--all-branches",
+        action="store_true",
+        help="Push all local branches instead of HEAD only",
+    )
+    parser.add_argument(
+        "--staged",
+        action="store_true",
+        help="Commit staged changes only (skip git add -A)",
     )
     parser.add_argument("--dry-run", action="store_true", help="Plan without mutating")
     parser.add_argument(
@@ -194,6 +206,7 @@ def _register_remote_and_mirror_commands(
     p_push = subparsers.add_parser("push", parents=[common], help="Multi-remote push")
     p_push.add_argument("--all-remotes", action="store_true")
     p_push.add_argument("--remotes", default="")
+    p_push.add_argument("--all-branches", action="store_true")
     p_push.add_argument("--tags", action="store_true")
     p_push.add_argument("--dry-run", action="store_true")
     p_push.add_argument("--retry-failed", action="store_true")
@@ -218,6 +231,7 @@ def _register_remote_and_mirror_commands(
     p_msync.add_argument("pipeline", nargs="?", default=None)
     p_msync.add_argument("--repo", default=None)
     p_msync.add_argument("--dry-run", action="store_true")
+    p_msync.add_argument("--force", action="store_true")
     p_msync.add_argument("--prune", action="store_true")
     p_msync.add_argument("--allow-protected", action="store_true")
     p_msync.add_argument("--workers", type=int, default=None)
@@ -257,6 +271,13 @@ def _register_meta_and_ai_commands(
     p_log.add_argument("-n", "--limit", type=int, default=10)
     p_log.add_argument("--since", default=None, help="Base ref (since..HEAD)")
     p_log.add_argument("--max-bytes", type=int, default=2048)
+    p_sall = subparsers.add_parser(
+        "status-all",
+        parents=[common],
+        help="Read-only compact status across subdirectories",
+    )
+    p_sall.add_argument("--only-dirty", action="store_true")
+    p_sall.add_argument("--max-bytes", type=int, default=4096)
     subparsers.add_parser(
         "capabilities", parents=[common], help="Machine-readable CLI capabilities"
     )
@@ -298,6 +319,8 @@ def _build_up_options(args: argparse.Namespace, config: AppConfig) -> UpOptions:
         sign=is_signed,
         tags=bool(args.tags),
         all_remotes=bool(args.all_remotes),
+        all_branches=bool(args.all_branches),
+        staged=bool(args.staged),
         dry_run=bool(args.dry_run),
         allow_risky=bool(args.allow_risky),
         timeout_sec=config.defaults.git_timeout_sec,
@@ -357,6 +380,7 @@ def _handle_push(
     opts = PushOptions(
         all_remotes=bool(args.all_remotes),
         remotes=_split_csv(args.remotes),
+        all_branches=bool(args.all_branches),
         tags=bool(args.tags),
         dry_run=bool(args.dry_run),
         retry_failed=bool(args.retry_failed),
@@ -526,6 +550,7 @@ def _handle_mirror(
             pipeline_name=args.pipeline,
             repo_filter=args.repo,
             dry_run=bool(args.dry_run),
+            force=bool(args.force),
             prune=bool(args.prune),
             allow_protected=bool(args.allow_protected),
             workers=args.workers,
@@ -535,7 +560,8 @@ def _handle_mirror(
     summary = data["summary"]
     line = (
         f"Mirror sync -> synced={summary['synced']} created={summary['created']} "
-        f"skipped={summary['skipped']} failed={summary['failed']}"
+        f"skipped={summary['skipped']} diverged={summary['diverged']} "
+        f"failed={summary['failed']}"
     )
     outcome = CommandOutcome(
         command="mirror sync",
@@ -619,6 +645,23 @@ def _handle_ai_views(
     )
 
 
+def _handle_status_all(
+    args: argparse.Namespace, config: AppConfig, cwd: Path
+) -> CommandOutcome:
+    _ = config
+    data = collect_status_all(
+        cwd,
+        StatusAllOptions(
+            only_dirty=bool(args.only_dirty), max_bytes=int(args.max_bytes)
+        ),
+    )
+    line = (
+        f"repos={data['total_repos']} dirty={data['dirty_repos']} "
+        f"truncated={data['truncated']}"
+    )
+    return CommandOutcome(command="status-all", data=data, human_lines=[line])
+
+
 _DISPATCH: dict[str, HandlerFn] = {
     "up": _handle_up,
     "up-all": _handle_up,
@@ -645,6 +688,7 @@ _DISPATCH: dict[str, HandlerFn] = {
     "capabilities": _handle_meta,
     "diff-summary": _handle_ai_views,
     "log-compact": _handle_ai_views,
+    "status-all": _handle_status_all,
 }
 
 
