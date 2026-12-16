@@ -30,7 +30,7 @@ qa-integration:
 		pytest -q --tb=short -o cache_dir=/tmp/pytest-cache -m "integration" --no-cov'
 
 qa-live-smoke:
-	@echo "🌐 [11X] Running Opt-In Live Sandbox Smoke Tests (requires MYGIT_LIVE_TEST=1 & MYGIT_GITHUB_TOKEN)..."
+	@echo "🌐 [11X] Running Opt-In Live Sandbox Smoke Tests (requires MYGIT_LIVE_TEST=1; MYGIT_GITHUB_TOKEN optional)..."
 	@docker run --rm --restart=no --cap-drop=ALL --security-opt=no-new-privileges:true -u "$(QA_UID):$(QA_GID)" \
 		-e HOME=/tmp -e PYTHONPATH=/app/src -e MYGIT_LIVE_TEST="$${MYGIT_LIVE_TEST:-0}" -e MYGIT_GITHUB_TOKEN="$${MYGIT_GITHUB_TOKEN:-}" \
 		-v "$(PROJECT_DIR):/app:ro" -w /app sinfallas/base-python-uv:3.15@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653 \
