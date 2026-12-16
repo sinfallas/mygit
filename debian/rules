@@ -1,4 +1,7 @@
 #!/usr/bin/make -f
 
+export PYBUILD_NAME=mygit
+export PYBUILD_DISABLE=test
+
 %:
 	dh $@ --with python3 --buildsystem=pybuild

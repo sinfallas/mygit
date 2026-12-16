@@ -1,15 +1,31 @@
 Source: mygit
-Section: metapackages
-Priority: standard
+Section: vcs
+Priority: optional
 Maintainer: Jesus Palencia <sinfallas@gmail.com>
-Build-Depends: debhelper-compat (= 13), dh-python, pybuild-plugin-pyproject, python3-all, python3-setuptools
-Standards-Version: 3.9.5
+Build-Depends:
+ debhelper-compat (= 13),
+ dh-python,
+ pybuild-plugin-pyproject,
+ python3-all,
+ python3-setuptools,
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
 Homepage: https://sinfallas.org/
+Vcs-Git: https://github.com/sinfallas/mygit.git
+Vcs-Browser: https://github.com/sinfallas/mygit
 
 Package: mygit
 Architecture: all
-Depends: nano, python3 (>= 3.11), git, gnupg, ssh, ${python3:Depends}, ${misc:Depends}
-Description: My Git
- Homepage: https://sinfallas.org/
- Bugs: https://github.com/sinfallas/mygit/issues
- Script para automatizar tareas comunes al usar git
+Depends:
+ git,
+ openssh-client,
+ python3 (>= 3.11),
+ ${misc:Depends},
+ ${python3:Depends},
+Recommends:
+ gnupg,
+Description: CLI for daily Git workflows, multi-remote push, and mirroring
+ Pure Python 3.11+ standard-library command-line tool that automates daily Git
+ workflows, multi-remote pushes, direction-agnostic GitHub/GitLab repository
+ mirroring (cloud and self-hosted), parallel worktrees, and token-efficient
+ JSON snapshots for AI coding agents.
