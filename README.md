@@ -202,19 +202,39 @@ force_push = false
 | Guardrails & Non-TTY Fail-Fast | Automatically injects `GIT_TERMINAL_PROMPT=0` and SSH `BatchMode=yes` when non-interactive; `MYGIT_READ_ONLY=1` blocks all mutations with exit code `6`. |
 
 ### Semantic Exit Codes
-| Code | Meaning |
-| :---: | :--- |
-| `0` | Success |
-| `1` | Generic or unexpected error |
-| `2` | Invalid usage or configuration error |
-| `4` | Authentication, SSH, network, or API error |
-| `5` | Partial failure in batch operation |
-| `6` | Blocked by safety guardrail or missing confirmation |
+| Code | Meaning | Recommended Agent Action |
+| :---: | :--- | :--- |
+| `0` | Success | Proceed to next step. |
+| `1` | Generic or unexpected error | Inspect `errors[]` and surface root cause; do not blindly retry. |
+| `2` | Invalid usage, bad path, or insecure `0600` config/token permissions | Fix command flags or config permissions (`chmod 600`); check `mygit capabilities --json`. |
+| `4` | Authentication, SSH, network, or forge API failure | Report sanitized error and `hints[]`; verify token source or SSH connectivity (`mygit doctor --json`). |
+| `5` | Partial batch failure or `DIVERGED` mirror target | Inspect failing entries in `data` (`results`/`entries`); for `push`, retry with `--retry-failed`; for `DIVERGED`, ask user before `--force`. |
+| `6` | Blocked by safety guardrail (`MYGIT_READ_ONLY`, secret/oversized file, protected branch, or missing `--yes`) | **Stop and report to the user.** Never pass `--allow-risky`, `--allow-protected`, `--force`, or `--yes` without explicit user authorization. |
 
-## AI Coding Agent Setup & Integration
+## Why `mygit`? Comparison Against Similar Tools
 
-### 1. Detecting & Installing `mygit` in Agent Environments
-Check if `mygit` is already installed and inspect its machine-readable contract in one call:
+Most tools in the Git ecosystem solve only **one** slice of the workflow (either forge mirroring, local multi-repo status, worktree isolation, or LLM output compression). **`mygit`** unifies all three workflows in a **single zero-dependency Python 3.11+ stdlib CLI** with strict safety guardrails and byte-capped JSON contracts:
+
+| Capability | `mygit` (`mygit-cli`) | Gickup | gita / mani / myrepos | RTK (*Rust Token Killer*) | Worktrunk / Paradev |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Multi-forge mirroring** (GitHub, GitLab cloud/self-hosted, Forgejo/Codeberg/Gitea, Bitbucket, `generic-ssh`, `local` bare backups) | **Yes** (fast-forward safe default + `DIVERGED` + protected-branch guard) | Yes (typically `--mirror` force-oriented; daemon cron) | No | No | No |
+| **Multi-repo workspace ops** (`status-all`, `refresh-all`, `up-all`, `workspace clone`) | **Yes** (parallel `--workers`, byte-capped JSON) | Backup-only | **Yes** (visual/YAML focus, no JSON byte caps) | No | No |
+| **Token-efficient AI agent Git views** (`context`, `diff-summary`, `log-compact`, `--quiet-ok`) | **Yes** (Git-native structured minified JSON, skips lockfiles/binaries) | No | No | **Yes** (generic shell proxy across all CLI tools) | Partial (`wt ls --json`) |
+| **Parallel AI worktrees** (`wt create --copy-file`, enriched `wt list`, `wt clean --merged`) | **Yes** (with path-traversal & secret-glob blocking) | No | No | No | **Yes** (advanced IDE/hook automation) |
+| **Pre-commit secret/size guardrails & `MYGIT_READ_ONLY=1`** | **Yes** (built-in, exit code `6`) | No | No | No | No |
+| **Zero runtime dependencies & Linux automation** | **Yes** (pure stdlib, Ubuntu PPA + PyPI, `systemd --user` timers) | Go binary (cron daemon) | Python / Go / Perl | Rust binary | Rust / Node |
+
+### Key Concrete Advantages
+- **Safe Mirroring by Default:** Unlike mirror tools that unconditionally force-push (`git push --mirror`), `mygit mirror sync` pushes clean `refs/heads/*` + `refs/tags/*` (excluding `refs/pull/*` and `refs/merge-requests/*`) using non-forced fast-forward refspecs, classifying conflicts as `DIVERGED` and guarding `safety.protected_branches` even when `--force` is used.
+- **No Resident Daemon Required:** Periodic sync uses native non-root Linux `systemd --user` timers (`mygit timer install`) plus optional `[notifications]` webhooks/heartbeats (`healthchecks.io`, `ntfy`), consuming zero idle RAM.
+- **Built for Both Humans and LLMs Without Proxy Magic:** Rather than intercepting arbitrary shell commands or requiring an MCP server, `mygit` gives agents deterministic minified JSON envelopes, strict `--max-bytes` budgets, non-TTY fail-fast (`GIT_TERMINAL_PROMPT=0`, SSH `BatchMode=yes`), and `MYGIT_READ_ONLY=1` sandboxing out of the box.
+
+## AI Coding Agent Playbook (Machine-Readable Reference)
+
+This section is written so an AI coding agent (Claude Code, Codex, Cursor, Antigravity, Gemini CLI, Aider, or custom orchestrators) can read this `README.md` and immediately know **when and how** to invoke `mygit`.
+
+### 1. Discovery & Automated Installation (`agent-init`)
+Verify availability and inspect all commands, flags, exit codes, and active `[safety]` rules in a single call:
 
 ```bash
 command -v mygit && mygit capabilities --json
@@ -222,9 +242,46 @@ command -v mygit && mygit capabilities --json
 
 If missing (always obtain explicit user approval before installing software on a host or sandbox):
 - **Ubuntu 24.04 LTS / 26.04 LTS (PPA):** `sudo add-apt-repository -y ppa:sinfallas/stuff && sudo apt update && sudo apt install -y mygit`
-- **PyPI (`uv` / `pipx` — Linux, macOS, Windows, containers):** `uv tool install mygit-cli` or `pipx install mygit-cli` (or ephemeral `uvx --from mygit-cli mygit context --json`)
+- **PyPI (`uv` / `pipx` — Linux, macOS, Windows, containers):** `uv tool install mygit-cli` or `pipx install mygit-cli` (or zero-install ephemeral run: `uvx --from mygit-cli mygit context --json`)
 
-### 2. Recommended Prompt Snippet (`AGENTS.md` / `CLAUDE.md` / `.cursorrules`)
+Generate or idempotently install the compact agent instruction block into `AGENTS.md`, `CLAUDE.md`, or `.cursorrules`:
+
+```bash
+mygit agent-init --format agents-md --write AGENTS.md --json
+mygit agent-init --format claude --write CLAUDE.md --check --json
+```
+
+### 2. Task-to-Command Decision Matrix for AI Agents
+Use these commands **with `--json`** instead of verbose raw `git` calls to cut context token usage by ~60–85%:
+
+| Agent Goal | Recommended `mygit` Command | Replaces / Benefit |
+| :--- | :--- | :--- |
+| Orient in a repository | `mygit context --recent 5 --with-diff-stat --json` | Replaces `git status`, `branch`, `remote -v`, `worktree list`, `stash list`, `log -n 5`, and `diff --stat` in **1 call (`<= 4 KB`)**. |
+| Review working-tree or PR changes | `mygit diff-summary --json` (or `--staged` / `--base main`) | Returns per-file `+ins/-del`, hunk headers (`@@ ... @@` with function names), and untracked files while skipping lockfiles & binaries under `--max-bytes`. |
+| Read recent commit history | `mygit log-compact -n 10 --json` (or `--since <ref>`) | Single-line `sha7\|YYYY-MM-DD\|author\|subject` bounded to `<= 2 KB`. |
+| Survey a multi-repo directory | `mygit status-all --only-dirty --workers 4 --json` | Parallel read-only scan across dozens/hundreds of repos bounded to `<= 4 KB`. |
+| Isolate a parallel subagent task | `mygit wt create feat/<task> --base main --copy-file env.example --json` | Creates branch + sibling worktree + seeds safe config files while blocking secret globs. |
+| Monitor active subagent worktrees | `mygit wt list --json` | Returns `path`, `branch`, `head`, `dirty`, `ahead`, `behind`, and `counts` for every worktree in 1 call. |
+| Clean up merged subagent worktrees | `mygit wt clean --merged --json` | Removes clean merged worktrees; skips dirty ones safely (`DIRTY_SKIPPED`). |
+| Stage-safe commit & push | `mygit up "<msg>" --staged --quiet-ok --json` | Skips `git add -A`, scans staged files for secrets/oversized blobs, pushes `HEAD` only (`-u` if needed), and returns a ~90-byte summary on OK. |
+| Push to multiple remotes | `mygit push --all-remotes --quiet-ok --json` | Tracks failed remotes for `--retry-failed` and emits compact output on success. |
+| Audit / sync forge mirrors | `mygit mirror status --json` / `mygit mirror sync --dry-run --json` | Zero-write drift check before syncing; fast-forward safe by default. |
+| Sandbox a read-only subagent | `MYGIT_READ_ONLY=1 mygit <cmd> --json` | Guarantees any mutating command aborts immediately with exit code `6`. |
+
+### 3. JSON Envelope Contract
+Every subcommand emits a single valid JSON object on `stdout` when `--json` is passed (minified by default; add `--pretty` for human inspection):
+
+```json
+{"schema_version":"1.0","command":"up","ok":true,"exit_code":0,"data":{"status":"ok","failed":0}}
+```
+
+On failure (`ok: false`), `errors` and `hints` are always populated (even when `--quiet-ok` is set — **Pass-Quiet / Fail-Verbose**):
+
+```json
+{"schema_version":"1.0","command":"up","ok":false,"exit_code":6,"data":{"findings":[{"path":".env","reason":"secret_path_glob"}]},"errors":["Pre-commit safety guardrail blocked risky files: .env (secret_path_glob)"],"hints":["Remove or ignore these files, or re-run with --allow-risky."]}
+```
+
+### 4. Recommended Prompt Snippet (`AGENTS.md` / `CLAUDE.md` / `.cursorrules`)
 
 ```markdown
 ## Git Operations (Token-Efficient CLI via `mygit`)
@@ -236,7 +293,9 @@ If missing (always obtain explicit user approval before installing software on a
   - Compact history:
     `mygit log-compact -n 10 --json`
   - Multi-repository workspace overview (read-only):
-    `mygit status-all --only-dirty --json`
+    `mygit status-all --only-dirty --workers 4 --json`
+  - Parallel worktree orchestration:
+    `mygit wt create <branch> --base main --json`, `mygit wt list --json`, `mygit wt clean --merged --json`
   - Committing & pushing (Pass-Quiet / Fail-Verbose):
     `mygit up "<msg>" --staged --quiet-ok --json` or `mygit push --quiet-ok --json`
 - For read-only research or review subagents, export `MYGIT_READ_ONLY=1` so any mutating command fails fast with exit code `6`.
