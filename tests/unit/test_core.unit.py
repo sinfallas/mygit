@@ -327,7 +327,10 @@ def test_req_014_req_015_req_019_reporting_minified_json_and_quiet_ok(
     outcome = CommandOutcome(
         command="doctor",
         exit_code=ExitCode.OK,
-        data={"checks": [{"component": "git", "status": "PASS", "detail": "ok"}]},
+        data={
+            "checks": [{"component": "git", "status": "PASS", "detail": "ok"}],
+            "exit_code": 0,
+        },
         human_lines=["ok"],
     )
     minified = format_json_envelope(outcome, pretty=False)
@@ -337,7 +340,9 @@ def test_req_014_req_015_req_019_reporting_minified_json_and_quiet_ok(
     parsed_min = json.loads(minified)
     assert "errors" not in parsed_min
     assert "hints" not in parsed_min
+    assert "exit_code" not in parsed_min["data"]
     assert "errors" in json.loads(pretty)
+    assert json.loads(pretty)["data"]["exit_code"] == 0
 
     assert emit_outcome(outcome, EmitOptions(as_json=True, out=out, err_out=err)) == 0
     assert json.loads(out.getvalue())["command"] == "doctor"
@@ -381,9 +386,13 @@ def test_req_016_context_enriched_compact_and_capabilities(tmp_path: Path) -> No
     cfg = load_config(tmp_path / "none.toml", require_exists=False)
     caps = collect_capabilities(cfg)
     assert caps["version"] == __version__
+    assert "--json" in caps["global_flags"]
     assert 3 not in caps["exit_codes"]
     names = {c["name"] for c in caps["commands"]}
     assert {"mirror sync", "diff-summary", "log-compact", "status-all"} <= names
+    filtered = collect_capabilities(cfg, command_filter="release")
+    assert all(c["name"].startswith("release") for c in filtered["commands"])
+    assert len(filtered["commands"]) == 4
 
     (repo / ".git" / "index.lock").unlink()
     git(repo, "add", "new.txt", "README.md")

@@ -227,6 +227,17 @@ def _register_meta_and_ai_commands(
     p_diff.add_argument("--base", default=None, help="Base ref to diff against")
     p_diff.add_argument("--staged", action="store_true", help="Inspect staged diff")
     p_diff.add_argument("--max-bytes", type=int, default=4096)
+    p_diff.add_argument(
+        "--max-hunks",
+        type=int,
+        default=5,
+        help="Max hunk headers per file (0 disables)",
+    )
+    p_diff.add_argument(
+        "--stat-only",
+        action="store_true",
+        help="Omit hunk headers for ultra-compact file stats",
+    )
     p_diff.add_argument("--include-lockfiles", action="store_true")
     p_log = subparsers.add_parser(
         "log-compact",
@@ -244,8 +255,14 @@ def _register_meta_and_ai_commands(
     p_sall.add_argument("--only-dirty", action="store_true")
     p_sall.add_argument("--max-bytes", type=int, default=4096)
     p_sall.add_argument("--workers", type=int, default=None)
-    subparsers.add_parser(
+    p_cap = subparsers.add_parser(
         "capabilities", parents=[common], help="Machine-readable CLI capabilities"
+    )
+    p_cap.add_argument(
+        "--command",
+        dest="command_filter",
+        default=None,
+        help="Filter command catalog by name prefix (e.g. 'release', 'mirror')",
     )
 
 

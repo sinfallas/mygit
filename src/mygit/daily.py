@@ -250,6 +250,7 @@ def _parse_worktree_block(block: str, index: int) -> dict[str, Any]:
     }
     for line in block.splitlines():
         _apply_worktree_line(item, line)
+    item["head"] = str(item["head"])[:7]
     return item
 
 

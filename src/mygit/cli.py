@@ -383,7 +383,9 @@ def _handle_meta(
         data = collect_repo_context(cwd, ctx_opts)
         line = f"{data['branch']}@{data['head']} dirty={data['dirty']} remotes={len(data['remotes'])}"
         return CommandOutcome(command="context", data=data, human_lines=[line])
-    data = collect_capabilities(config)
+    data = collect_capabilities(
+        config, command_filter=getattr(args, "command_filter", None)
+    )
     return CommandOutcome(
         command="capabilities",
         data=data,
@@ -404,6 +406,8 @@ def _handle_ai_views(
                 staged=bool(args.staged),
                 max_bytes=int(args.max_bytes),
                 include_lockfiles=bool(args.include_lockfiles),
+                stat_only=bool(args.stat_only),
+                max_hunks=int(args.max_hunks),
             ),
         )
         line = (

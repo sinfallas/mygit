@@ -82,6 +82,14 @@ def _optional_envelope_fields(
     return extra
 
 
+def _compact_data(outcome: CommandOutcome, *, include_empty: bool) -> dict[str, Any]:
+    if include_empty or outcome.data.get("exit_code") != int(outcome.exit_code):
+        return outcome.data
+    compacted = dict(outcome.data)
+    compacted.pop("exit_code", None)
+    return compacted
+
+
 def build_json_payload(
     outcome: CommandOutcome, *, include_empty: bool = False
 ) -> dict[str, Any]:
@@ -91,7 +99,7 @@ def build_json_payload(
         "command": outcome.command,
         "ok": outcome.ok,
         "exit_code": int(outcome.exit_code),
-        "data": outcome.data,
+        "data": _compact_data(outcome, include_empty=include_empty),
         **_optional_envelope_fields(outcome, include_empty=include_empty),
     }
 

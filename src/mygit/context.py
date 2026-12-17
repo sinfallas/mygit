@@ -18,6 +18,7 @@ from mygit.git_runner import GitRunOptions, is_git_repo, list_remotes, run_git
 from mygit.version import SCHEMA_VERSION, __version__
 
 MAX_CONTEXT_BYTES = 4096
+GLOBAL_FLAGS: tuple[str, ...] = ("--json", "--pretty", "--config")
 
 COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
     {
@@ -32,8 +33,6 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
             "--dry-run",
             "--allow-risky",
             "--quiet-ok",
-            "--json",
-            "--pretty",
         ],
     },
     {
@@ -48,8 +47,6 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
             "--dry-run",
             "--allow-risky",
             "--quiet-ok",
-            "--json",
-            "--pretty",
         ],
     },
     {
@@ -63,8 +60,6 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
             "--dry-run",
             "--allow-risky",
             "--quiet-ok",
-            "--json",
-            "--pretty",
         ],
     },
     {
@@ -78,26 +73,16 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
             "--dry-run",
             "--allow-risky",
             "--quiet-ok",
-            "--json",
-            "--pretty",
         ],
     },
-    {
-        "name": "refresh",
-        "mutates": True,
-        "flags": ["--dry-run", "--quiet-ok", "--json", "--pretty"],
-    },
+    {"name": "refresh", "mutates": True, "flags": ["--dry-run", "--quiet-ok"]},
     {
         "name": "refresh-all",
         "mutates": True,
-        "flags": ["--dry-run", "--quiet-ok", "--json", "--pretty"],
+        "flags": ["--workers", "--dry-run", "--quiet-ok"],
     },
-    {"name": "unlock", "mutates": True, "flags": ["--dry-run", "--json", "--pretty"]},
-    {
-        "name": "unlock-all",
-        "mutates": True,
-        "flags": ["--dry-run", "--json", "--pretty"],
-    },
+    {"name": "unlock", "mutates": True, "flags": ["--dry-run"]},
+    {"name": "unlock-all", "mutates": True, "flags": ["--dry-run"]},
     {
         "name": "push",
         "mutates": True,
@@ -109,38 +94,28 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
             "--dry-run",
             "--retry-failed",
             "--quiet-ok",
-            "--json",
-            "--pretty",
         ],
     },
     {
         "name": "remotes sync",
         "mutates": True,
-        "flags": ["--providers", "--dry-run", "--force", "--json", "--pretty"],
+        "flags": ["--providers", "--repo-name", "--dry-run", "--force"],
     },
     {
         "name": "wt create",
         "mutates": True,
-        "flags": ["--base", "--path", "--json", "--pretty"],
+        "flags": ["--base", "--path", "--copy-file", "--allow-risky"],
     },
-    {
-        "name": "wt clean",
-        "mutates": True,
-        "flags": ["--merged", "--dry-run", "--json", "--pretty"],
-    },
-    {"name": "wt list", "mutates": False, "flags": ["--json", "--pretty"]},
-    {"name": "wt rm", "mutates": True, "flags": ["--force", "--json", "--pretty"]},
-    {"name": "reset-soft", "mutates": True, "flags": ["--json", "--pretty"]},
-    {"name": "reset-hard", "mutates": True, "flags": ["--yes", "--json", "--pretty"]},
-    {"name": "config", "mutates": True, "flags": ["--local", "--json", "--pretty"]},
-    {"name": "sconfig", "mutates": True, "flags": ["--local", "--json", "--pretty"]},
-    {"name": "init", "mutates": True, "flags": ["--force", "--json", "--pretty"]},
-    {"name": "doctor", "mutates": False, "flags": ["--json", "--pretty"]},
-    {
-        "name": "mirror status",
-        "mutates": False,
-        "flags": ["--repo", "--json", "--pretty"],
-    },
+    {"name": "wt clean", "mutates": True, "flags": ["--merged", "--dry-run"]},
+    {"name": "wt list", "mutates": False, "flags": []},
+    {"name": "wt rm", "mutates": True, "flags": ["--force"]},
+    {"name": "reset-soft", "mutates": True, "flags": []},
+    {"name": "reset-hard", "mutates": True, "flags": ["--yes"]},
+    {"name": "config", "mutates": True, "flags": ["--local"]},
+    {"name": "sconfig", "mutates": True, "flags": ["--local"]},
+    {"name": "init", "mutates": True, "flags": ["--force"]},
+    {"name": "doctor", "mutates": False, "flags": []},
+    {"name": "mirror status", "mutates": False, "flags": ["--repo"]},
     {
         "name": "mirror sync",
         "mutates": True,
@@ -153,15 +128,9 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
             "--workers",
             "--cache-dir",
             "--quiet-ok",
-            "--json",
-            "--pretty",
         ],
     },
-    {
-        "name": "context",
-        "mutates": False,
-        "flags": ["--recent", "--with-diff-stat", "--json", "--pretty"],
-    },
+    {"name": "context", "mutates": False, "flags": ["--recent", "--with-diff-stat"]},
     {
         "name": "diff-summary",
         "mutates": False,
@@ -169,25 +138,25 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
             "--base",
             "--staged",
             "--max-bytes",
+            "--max-hunks",
+            "--stat-only",
             "--include-lockfiles",
-            "--json",
-            "--pretty",
         ],
     },
     {
         "name": "log-compact",
         "mutates": False,
-        "flags": ["-n", "--since", "--max-bytes", "--json", "--pretty"],
+        "flags": ["-n", "--since", "--max-bytes"],
     },
     {
         "name": "status-all",
         "mutates": False,
-        "flags": ["--only-dirty", "--max-bytes", "--workers", "--json", "--pretty"],
+        "flags": ["--only-dirty", "--max-bytes", "--workers"],
     },
     {
         "name": "agent-init",
         "mutates": True,
-        "flags": ["--format", "--write", "--check", "--json", "--pretty"],
+        "flags": ["--format", "--write", "--check"],
     },
     {
         "name": "workspace clone",
@@ -201,38 +170,25 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
             "--workers",
             "--dry-run",
             "--quiet-ok",
-            "--json",
-            "--pretty",
         ],
     },
     {
         "name": "timer install",
         "mutates": True,
-        "flags": ["--on-calendar", "--pipeline", "--unit-dir", "--dry-run", "--json"],
+        "flags": ["--on-calendar", "--pipeline", "--unit-dir", "--dry-run"],
     },
-    {"name": "timer status", "mutates": False, "flags": ["--unit-dir", "--json"]},
-    {"name": "timer remove", "mutates": True, "flags": ["--unit-dir", "--json"]},
-    {
-        "name": "release plan",
-        "mutates": False,
-        "flags": ["--step", "--no-fetch", "--json", "--pretty"],
-    },
+    {"name": "timer status", "mutates": False, "flags": ["--unit-dir"]},
+    {"name": "timer remove", "mutates": True, "flags": ["--unit-dir"]},
+    {"name": "release plan", "mutates": False, "flags": ["--step", "--no-fetch"]},
     {
         "name": "release start",
         "mutates": True,
-        "flags": [
-            "--step",
-            "--worktree",
-            "--no-fetch",
-            "--dry-run",
-            "--json",
-            "--pretty",
-        ],
+        "flags": ["--step", "--worktree", "--no-fetch", "--dry-run", "--quiet-ok"],
     },
     {
         "name": "release notes",
         "mutates": False,
-        "flags": ["--from", "--to", "--max-bytes", "--json", "--pretty"],
+        "flags": ["--from", "--to", "--max-bytes", "--include-markdown"],
     },
     {
         "name": "release tag",
@@ -244,11 +200,10 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
             "--dry-run",
             "--no-fetch",
             "--max-bytes",
-            "--json",
-            "--pretty",
+            "--quiet-ok",
         ],
     },
-    {"name": "capabilities", "mutates": False, "flags": ["--json", "--pretty"]},
+    {"name": "capabilities", "mutates": False, "flags": ["--command"]},
 )
 
 
@@ -396,12 +351,22 @@ def collect_repo_context(
     return _trim_to_budget(payload)
 
 
-def collect_capabilities(config: AppConfig) -> dict[str, Any]:
-    """Expose version, commands, exit codes, and active safety policy (REQ-016)."""
+def _filter_commands(command_filter: str | None) -> list[dict[str, Any]]:
+    if not command_filter:
+        return list(COMMAND_CATALOG)
+    needle = command_filter.strip().lower()
+    return [c for c in COMMAND_CATALOG if str(c["name"]).startswith(needle)]
+
+
+def collect_capabilities(
+    config: AppConfig, *, command_filter: str | None = None
+) -> dict[str, Any]:
+    """Expose version, commands, global flags, exit codes, and safety policy (REQ-016)."""
     return {
         "version": __version__,
         "schema_version": SCHEMA_VERSION,
-        "commands": list(COMMAND_CATALOG),
+        "global_flags": list(GLOBAL_FLAGS),
+        "commands": _filter_commands(command_filter),
         "exit_codes": EXIT_CODE_DESCRIPTIONS,
         "safety": {
             "read_only": config.safety.read_only,

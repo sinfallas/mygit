@@ -1,8 +1,12 @@
 mygit (2.3.0-1) unstable; urgency=medium
 
   * Add SemVer release workflow commands: release plan, release start (with
-    optional --worktree), release notes (Conventional Commits with byte cap),
-    and release tag (non-TTY safe, verbatim Markdown, optional GPG signing).
+    optional --worktree and --quiet-ok), release notes (compact Conventional
+    Commits with byte cap), and release tag (non-TTY safe, verbatim Markdown,
+    optional GPG signing and --quiet-ok).
+  * Optimize LLM token usage across minified JSON envelopes, capabilities
+    (--command, global_flags), diff-summary (--stat-only, --max-hunks, expanded
+    lockfile/snapshot exclusions), log-compact, and wt list short SHAs.
   * Add [release] configuration section and read-only ssh-agent diagnostic
     check to mygit doctor.
 

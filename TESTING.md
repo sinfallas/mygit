@@ -13,7 +13,7 @@
 - `make certify` / `certify_11x_gate`: pre-commit certification gate (`QA-GIT-GATE-01`).
 
 ## Quality Thresholds
-- Unit branch coverage: `>= 95%` (measured: `98.11%` across `130` unit tests).
+- Unit branch coverage: `>= 95%` (measured: `98.15%` across `130` unit tests).
 - Cyclomatic complexity: `CC <= 5` (Ruff `C901` + Radon Grade A) and Maintainability Index Grade A.
 - Static typing: `mypy --strict` with `0` issues.
 - Static security: `0` `CRITICAL`/`HIGH` findings (`audit_security_stig_owasp` + `bandit`).

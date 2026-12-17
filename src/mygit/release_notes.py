@@ -29,6 +29,7 @@ _TYPE_TO_SECTION: dict[str, str] = {
 }
 _CONVENTIONAL_RE = re.compile(r"^(?P<type>[a-z]+)(?:\([^)]*\))?(?P<bang>!)?:\s+.+")
 _MIN_NOTES_BYTES = 256
+_MAX_SUBJECT_CHARS = 120
 
 
 @dataclass(frozen=True)
@@ -39,6 +40,7 @@ class ReleaseNotesOptions:
     to_ref: str = "HEAD"
     max_bytes: int = 4096
     tag_prefix: str = "v"
+    include_markdown: bool = False
 
 
 def _json_byte_len(payload: dict[str, Any]) -> int:
@@ -71,12 +73,18 @@ def _parse_log_records(stdout: str) -> list[tuple[str, str, str]]:
     return records
 
 
+def _clip_subject(subject: str) -> str:
+    if len(subject) <= _MAX_SUBJECT_CHARS:
+        return subject
+    return subject[: _MAX_SUBJECT_CHARS - 3].rstrip() + "..."
+
+
 def _group_commits(records: list[tuple[str, str, str]]) -> dict[str, list[str]]:
     grouped: dict[str, list[str]] = {sec: [] for sec in SECTION_ORDER}
     for sha, subject, body in records:
         section = _classify_commit(subject, body)
         if section is not None:
-            grouped[section].append(f"- {subject} ({sha})")
+            grouped[section].append(f"- {_clip_subject(subject)} ({sha})")
     return grouped
 
 
@@ -106,29 +114,44 @@ def _add_entry(
     return updated
 
 
+def _build_notes_payload(
+    template: dict[str, Any],
+    sections: dict[str, list[str]],
+    *,
+    include_markdown: bool,
+    truncated: bool,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {**template, "sections": sections, "truncated": truncated}
+    if include_markdown:
+        payload["markdown"] = render_notes_markdown(sections)
+    return payload
+
+
 def _fit_notes_in_budget(
-    template: dict[str, Any], grouped: dict[str, list[str]], max_bytes: int
+    template: dict[str, Any],
+    grouped: dict[str, list[str]],
+    options: ReleaseNotesOptions,
 ) -> dict[str, Any]:
     kept: dict[str, list[str]] = {}
     truncated = False
     for section, entry in _flatten_grouped(grouped):
         next_sections = _add_entry(kept, section, entry)
-        candidate = {
-            **template,
-            "sections": next_sections,
-            "markdown": render_notes_markdown(next_sections),
-            "truncated": False,
-        }
-        if _json_byte_len(candidate) > max_bytes:
+        candidate = _build_notes_payload(
+            template,
+            next_sections,
+            include_markdown=options.include_markdown,
+            truncated=False,
+        )
+        if _json_byte_len(candidate) > options.max_bytes:
             truncated = True
             break
         kept = next_sections
-    return {
-        **template,
-        "sections": kept,
-        "markdown": render_notes_markdown(kept),
-        "truncated": truncated,
-    }
+    return _build_notes_payload(
+        template,
+        kept,
+        include_markdown=options.include_markdown,
+        truncated=truncated,
+    )
 
 
 def _resolve_from_ref(repo: Path, options: ReleaseNotesOptions) -> str | None:
@@ -165,10 +188,9 @@ def collect_release_notes(repo: Path, options: ReleaseNotesOptions) -> dict[str,
     template: dict[str, Any] = {
         "from_ref": from_label,
         "to_ref": options.to_ref,
-        "range": rev_range,
         "total_commits": sum(len(items) for items in grouped.values()),
     }
-    return _fit_notes_in_budget(template, grouped, options.max_bytes)
+    return _fit_notes_in_budget(template, grouped, options)
 
 
 __all__ = [

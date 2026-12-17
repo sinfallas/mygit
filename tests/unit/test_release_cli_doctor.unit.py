@@ -73,20 +73,21 @@ def test_req_036_req_037_cli_release_end_to_end(
     assert code == int(ExitCode.USAGE_OR_CONFIG)
     assert missing_env["ok"] is False
 
-    # capabilities lists release subcommands
-    code, caps = _run_json(capsys, ["capabilities", "--config", str(cfg)], repo)
+    # capabilities lists release subcommands and supports --command filter
+    code, caps = _run_json(
+        capsys, ["capabilities", "--command", "release", "--config", str(cfg)], repo
+    )
     assert code == int(ExitCode.OK)
     names = {c["name"] for c in caps["data"]["commands"]}  # type: ignore[index]
-    assert {"release plan", "release start", "release notes", "release tag"}.issubset(
-        names
-    )
+    assert names == {"release plan", "release start", "release notes", "release tag"}
 
-    # release plan
+    # release plan (minified JSON omits redundant exit_code/empty lists)
     code, plan = _run_json(
         capsys, ["release", "plan", "feat", "--no-fetch", "--config", str(cfg)], repo
     )
     assert code == int(ExitCode.OK)
     assert plan["data"]["new_tag"] == "v0.1.0"  # type: ignore[index]
+    assert "exit_code" not in plan["data"]  # type: ignore[operator]
 
     # release notes with no conventional commits (human output path too)
     assert run_cli(["release", "notes", "--config", str(cfg)], cwd=repo) == 0
@@ -112,22 +113,45 @@ def test_req_036_req_037_cli_release_end_to_end(
     assert blocked["exit_code"] == int(ExitCode.GUARDRAIL_BLOCKED)
     monkeypatch.delenv("MYGIT_READ_ONLY", raising=False)
 
-    # release start creates branch
+    # release start --quiet-ok creates branch with minimal summary
     code, started = _run_json(
         capsys,
-        ["release", "start", "feat", "--no-fetch", "--config", str(cfg)],
+        [
+            "release",
+            "start",
+            "feat",
+            "--no-fetch",
+            "--quiet-ok",
+            "--config",
+            str(cfg),
+        ],
         repo,
     )
     assert code == int(ExitCode.OK)
-    assert started["data"]["new_branch"] == "release/v0.1.0"  # type: ignore[index]
+    assert started["data"] == {
+        "branch": "release/v0.1.0",
+        "tag": "v0.1.0",
+        "status": "started",
+    }
 
-    # Commit a conventional feature and check release notes
+    # Commit a conventional feature and check release notes (compact + --include-markdown + human)
     (repo / "feature.py").write_text("x = 1\n", encoding="utf-8")
     git(repo, "add", "feature.py")
     git(repo, "commit", "-m", "feat(core): launch v0.1.0")
     code, notes = _run_json(capsys, ["release", "notes", "--config", str(cfg)], repo)
     assert code == int(ExitCode.OK)
-    assert "launch v0.1.0" in notes["data"]["markdown"]  # type: ignore[index]
+    assert "markdown" not in notes["data"]  # type: ignore[operator]
+    assert "launch v0.1.0" in notes["data"]["sections"]["Features"][0]  # type: ignore[index]
+
+    code, notes_md = _run_json(
+        capsys,
+        ["release", "notes", "--include-markdown", "--config", str(cfg)],
+        repo,
+    )
+    assert code == int(ExitCode.OK)
+    assert "#### Features" in notes_md["data"]["markdown"]  # type: ignore[index]
+    assert run_cli(["release", "notes", "--config", str(cfg)], cwd=repo) == 0
+    assert "#### Features" in capsys.readouterr().out
 
     # release tag --dry-run
     code, dry_tag = _run_json(
@@ -146,15 +170,41 @@ def test_req_036_req_037_cli_release_end_to_end(
     assert code == int(ExitCode.GUARDRAIL_BLOCKED)
     assert non_tty["ok"] is False
 
-    # release tag --no-edit creates annotated tag
+    # release tag --no-edit --quiet-ok creates annotated tag with minimal JSON
     code, tagged = _run_json(
+        capsys,
+        [
+            "release",
+            "tag",
+            "--no-edit",
+            "--no-fetch",
+            "--quiet-ok",
+            "--config",
+            str(cfg),
+        ],
+        repo,
+    )
+    assert code == int(ExitCode.OK)
+    assert tagged["data"] == {"tag": "v0.1.0", "signed": False, "status": "tagged"}
+    assert "v0.1.0" in git(repo, "tag", "--list")
+
+    # Non-quiet release start + non-quiet release tag on patch branch
+    git(repo, "checkout", "main")
+    code, started_full = _run_json(
+        capsys,
+        ["release", "start", "fix", "--no-fetch", "--config", str(cfg)],
+        repo,
+    )
+    assert code == int(ExitCode.OK)
+    assert started_full["data"]["new_branch"] == "bugfix/v0.1.1"  # type: ignore[index]
+    code, tagged_full = _run_json(
         capsys,
         ["release", "tag", "--no-edit", "--no-fetch", "--config", str(cfg)],
         repo,
     )
     assert code == int(ExitCode.OK)
-    assert tagged["data"]["tag"] == "v0.1.0"  # type: ignore[index]
-    assert "v0.1.0" in git(repo, "tag", "--list")
+    assert tagged_full["data"]["tag"] == "v0.1.1"  # type: ignore[index]
+    assert tagged_full["data"]["notes_bytes"] > 0  # type: ignore[index]
 
 
 def test_req_038_doctor_ssh_agent_check(

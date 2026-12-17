@@ -58,17 +58,50 @@ def test_req_020_diff_summary_filters_lockfiles_binaries_and_enforces_budget(
     assert len(encoded) <= 160
     assert clipped["truncated"] is True
 
-    # Staged mode + CLI --json
+    # --stat-only omits hunks and --max-hunks caps hunks per file
+    stat_only = collect_diff_summary(
+        repo, DiffSummaryOptions(max_bytes=4096, stat_only=True)
+    )
+    assert "hunks" not in stat_only["files"][0]
+
+    (repo / "multi.py").write_text(
+        "\n".join(f"line_{i} = {i}" for i in range(40)) + "\n", encoding="utf-8"
+    )
+    git(repo, "add", "multi.py")
+    git(repo, "commit", "-m", "add multi")
+    (repo / "multi.py").write_text(
+        "\n".join(
+            f"line_{i} = {i + 100}" if i in {2, 20, 35} else f"line_{i} = {i}"
+            for i in range(40)
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    capped = collect_diff_summary(repo, DiffSummaryOptions(max_bytes=4096, max_hunks=1))
+    multi_entry = next(f for f in capped["files"] if f["path"] == "multi.py")
+    assert len(multi_entry["hunks"]) == 1
+    assert multi_entry["hunks_omitted"] == 2
+
+    # Empty-hunk file (chmod-only mode change has 0 hunks -> omits "hunks" key)
+    git(repo, "checkout", "--", "multi.py")
+    (repo / "multi.py").chmod(0o755)
+    mode_only = collect_diff_summary(repo, DiffSummaryOptions(max_bytes=4096))
+    mode_entry = next(f for f in mode_only["files"] if f["path"] == "multi.py")
+    assert "hunks" not in mode_entry
+    git(repo, "checkout", "--", "multi.py")
     git(repo, "add", "app.py")
-    assert run_cli(["diff-summary", "--staged", "--json"], cwd=repo) == 0
+    assert run_cli(["diff-summary", "--staged", "--stat-only", "--json"], cwd=repo) == 0
     cli_data = json.loads(capsys.readouterr().out)["data"]
     assert cli_data["files_total"] == 1
+    assert "hunks" not in cli_data["files"][0]
 
     # Validation errors
     with pytest.raises(ConfigError):
         collect_diff_summary(tmp_path / "not-git", DiffSummaryOptions())
     with pytest.raises(ConfigError):
         collect_diff_summary(repo, DiffSummaryOptions(max_bytes=32))
+    with pytest.raises(ConfigError):
+        collect_diff_summary(repo, DiffSummaryOptions(max_hunks=-1))
 
 
 def test_req_021_log_compact_format_since_and_budget(
@@ -95,6 +128,14 @@ def test_req_021_log_compact_format_since_and_budget(
     assert len(raw) <= 150
     assert clipped["truncated"] is True
     assert clipped["total_returned"] < 5
+
+    # Long commit subjects are capped to protect token budget
+    (repo / "long.txt").write_text("x\n", encoding="utf-8")
+    git(repo, "add", "long.txt")
+    git(repo, "commit", "-m", "feat: " + ("longword " * 30))
+    long_log = collect_log_compact(repo, LogCompactOptions(limit=1))
+    assert long_log["commits"][0].endswith("...")
+    assert len(long_log["commits"][0]) <= 140
 
     # Empty repo without commits returns empty list
     empty_repo = init_local_repo(tmp_path / "empty-log", with_commit=False)

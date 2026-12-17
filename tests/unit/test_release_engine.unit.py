@@ -115,13 +115,14 @@ def test_req_036_plan_and_start_release_edge_cases(tmp_path: Path) -> None:
     assert zero_plan["new_tag"] == "v0.1.0"
     assert zero_plan["new_branch"] == "release/v0.1.0"
 
-    # Ancestor tag on main produces zero ancestor warnings
+    # Ancestor tag on main produces zero ancestor warnings (omitted when empty)
     git(repo, "tag", "v0.1.0")
     ancestor_plan = plan_release(
         repo, ReleasePlanOptions(release_type="patch", no_fetch=True)
     )
     assert ancestor_plan["new_tag"] == "v0.1.1"
-    assert ancestor_plan["warnings"] == []
+    assert "warnings" not in ancestor_plan
+    assert "skipped_reserved" not in ancestor_plan
 
     # Dirty working tree rejected
     dirty = repo / "dirty.txt"
@@ -221,7 +222,7 @@ def test_req_037_release_notes_grouping_and_budget(tmp_path: Path) -> None:
         ("f4.txt", "fix: handle empty notes"),
         ("f5.txt", "perf: cache semver tags"),
         ("f6.txt", "refactor: split release helpers"),
-        ("f7.txt", "chore: update metadata"),
+        ("f7.txt", "chore: " + ("metadata " * 25)),
         ("f8.txt", "misc commit without conventional prefix"),
     ]
     for fname, msg in commits:
@@ -240,14 +241,18 @@ def test_req_037_release_notes_grouping_and_budget(tmp_path: Path) -> None:
     notes = collect_release_notes(repo, ReleaseNotesOptions())
     assert notes["from_ref"] == "v1.0.0"
     assert notes["truncated"] is False
+    assert "markdown" not in notes
     assert len(notes["sections"]["Breaking Changes"]) == 2
     assert len(notes["sections"]["Features"]) == 2
     assert len(notes["sections"]["Fixes"]) == 1
     assert len(notes["sections"]["Performance"]) == 1
     assert len(notes["sections"]["Refactor"]) == 1
     assert len(notes["sections"]["Chores"]) == 1
-    assert "merge commit ignored" not in notes["markdown"]
-    assert "#### Breaking Changes" in notes["markdown"]
+    assert "..." in notes["sections"]["Chores"][0]
+
+    notes_md = collect_release_notes(repo, ReleaseNotesOptions(include_markdown=True))
+    assert "merge commit ignored" not in notes_md["markdown"]
+    assert "#### Breaking Changes" in notes_md["markdown"]
 
     # Tight byte budget triggers truncation and strictly respects max_bytes
     tight = collect_release_notes(repo, ReleaseNotesOptions(max_bytes=280))
@@ -338,6 +343,9 @@ def test_req_037_create_release_tag_workflows(tmp_path: Path) -> None:
     )
     assert tagged["status"] == "tagged"
     assert tagged["exit_code"] == int(ExitCode.OK)
+    assert "notes" not in tagged
+    assert tagged["notes_bytes"] > 0
+    assert "warnings" not in tagged
     tag_msg = git(repo, "tag", "-n99", "v0.1.0")
     assert "#### Features" in tag_msg
     assert "# Verbatim Heading" in tag_msg
@@ -364,12 +372,14 @@ def test_req_037_create_release_tag_workflows(tmp_path: Path) -> None:
             ReleaseTagOptions(notes_file=tmp_path / "missing.md", no_fetch=True),
             SafetyConfig(),
         )
+    git(repo, "remote", "add", "origin", str(tmp_path / "broken-remote.git"))
     from_file = create_release_tag(
         repo,
-        ReleaseTagOptions(notes_file=notes_file, no_fetch=True),
+        ReleaseTagOptions(notes_file=notes_file, no_fetch=False),
         SafetyConfig(),
     )
     assert from_file["base_tag"] == "v0.1.0"
+    assert from_file["warnings"]
     assert "# Custom Note" in git(repo, "tag", "-n99", "v0.1.1")
 
 

@@ -16,17 +16,27 @@ DEFAULT_IGNORED_DIFF_GLOBS: tuple[str, ...] = (
     "package-lock.json",
     "pnpm-lock.yaml",
     "yarn.lock",
+    "bun.lock",
+    "bun.lockb",
     "uv.lock",
     "poetry.lock",
+    "Pipfile.lock",
     "Cargo.lock",
     "go.sum",
     "composer.lock",
     "Gemfile.lock",
+    "flake.lock",
+    "pubspec.lock",
+    "packages.lock.json",
+    "coverage.xml",
+    "*.snap",
     "*.min.js",
     "*.min.css",
     "*.map",
 )
 _BINARY_SNIFF_BYTES = 8192
+_MAX_HUNK_CHARS = 80
+_MAX_LOG_LINE_CHARS = 140
 
 
 @dataclass(frozen=True)
@@ -37,6 +47,8 @@ class DiffSummaryOptions:
     staged: bool = False
     max_bytes: int = 4096
     include_lockfiles: bool = False
+    stat_only: bool = False
+    max_hunks: int = 5
 
 
 @dataclass(frozen=True)
@@ -82,11 +94,10 @@ def _parse_numstat_line(
         return "binary", None
     if not include_lockfiles and _is_ignored_lockfile(rel_path):
         return "lockfile", None
-    entry = {
+    entry: dict[str, Any] = {
         "path": rel_path,
         "ins": int(ins_raw),
         "del": int(del_raw),
-        "hunks": [],
     }
     return "keep", entry
 
@@ -98,7 +109,7 @@ def _extract_hunks_by_file(diff_output: str) -> dict[str, list[str]]:
         if line.startswith("+++ b/"):
             current_path = line.removeprefix("+++ b/").strip()
         elif line.startswith("@@ ") and current_path:
-            hunks.setdefault(current_path, []).append(line.strip()[:120])
+            hunks.setdefault(current_path, []).append(line.strip()[:_MAX_HUNK_CHARS])
     return hunks
 
 
@@ -133,16 +144,35 @@ def _fetch_hunk_map(
     return _extract_hunks_by_file(res.stdout) if res.returncode == 0 else {}
 
 
+def _apply_file_hunks(
+    entry: dict[str, Any], raw_hunks: list[str], max_hunks: int
+) -> None:
+    if not raw_hunks:
+        return
+    entry["hunks"] = raw_hunks[:max_hunks]
+    omitted = len(raw_hunks) - max_hunks
+    if omitted > 0:
+        entry["hunks_omitted"] = omitted
+
+
+def _should_fetch_hunks(
+    files: list[dict[str, Any]], options: DiffSummaryOptions
+) -> bool:
+    return bool(files) and not options.stat_only and options.max_hunks > 0
+
+
 def _attach_hunks(
     repo: Path,
     files: list[dict[str, Any]],
     options: DiffSummaryOptions,
 ) -> None:
-    if not files:
+    if not _should_fetch_hunks(files, options):
         return
     hunk_map = _fetch_hunk_map(repo, [str(f["path"]) for f in files], options)
     for entry in files:
-        entry["hunks"] = hunk_map.get(str(entry["path"]), [])[:10]
+        _apply_file_hunks(
+            entry, hunk_map.get(str(entry["path"]), []), options.max_hunks
+        )
 
 
 def _parse_numstat_output(
@@ -176,7 +206,6 @@ def _inspect_untracked_file(
         "ins": len(raw.splitlines()),
         "del": 0,
         "untracked": True,
-        "hunks": [],
     }
 
 
@@ -222,12 +251,16 @@ def _append_untracked_if_needed(
     return len(untracked)
 
 
-def collect_diff_summary(repo: Path, options: DiffSummaryOptions) -> dict[str, Any]:
-    """Collect compact diff summary including untracked files within max_bytes (REQ-020)."""
+def _validate_diff_options(repo: Path, options: DiffSummaryOptions) -> None:
     if not is_git_repo(repo):
         raise ConfigError(f"Directory is not a valid Git repository: {repo}")
-    if options.max_bytes < 128:
-        raise ConfigError("max_bytes must be >= 128.")
+    if options.max_bytes < 128 or options.max_hunks < 0:
+        raise ConfigError("max_bytes must be >= 128 and max_hunks must be >= 0.")
+
+
+def collect_diff_summary(repo: Path, options: DiffSummaryOptions) -> dict[str, Any]:
+    """Collect compact diff summary including untracked files within max_bytes (REQ-020)."""
+    _validate_diff_options(repo, options)
     numstat_args = _build_diff_base_args(
         ["--numstat"], staged=options.staged, base=options.base
     )
@@ -250,7 +283,9 @@ def collect_diff_summary(repo: Path, options: DiffSummaryOptions) -> dict[str, A
 
 def collect_diff_stat_totals(repo: Path) -> dict[str, int]:
     """Return compact diff totals for enriched context snapshots (REQ-016)."""
-    summary = collect_diff_summary(repo, DiffSummaryOptions(max_bytes=2048))
+    summary = collect_diff_summary(
+        repo, DiffSummaryOptions(max_bytes=2048, stat_only=True)
+    )
     return {
         "files": int(summary["files_total"]),
         "ins": int(summary["ins_total"]),
@@ -258,10 +293,16 @@ def collect_diff_stat_totals(repo: Path) -> dict[str, int]:
     }
 
 
+def _clip_line(line: str) -> str:
+    if len(line) <= _MAX_LOG_LINE_CHARS:
+        return line
+    return line[: _MAX_LOG_LINE_CHARS - 3].rstrip() + "..."
+
+
 def _non_empty_lines(stdout: str, returncode: int) -> list[str]:
     if returncode != 0:
         return []
-    return [line.strip() for line in stdout.splitlines() if line.strip()]
+    return [_clip_line(line.strip()) for line in stdout.splitlines() if line.strip()]
 
 
 def collect_log_compact(repo: Path, options: LogCompactOptions) -> dict[str, Any]:

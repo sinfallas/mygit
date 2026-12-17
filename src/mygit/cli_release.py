@@ -16,8 +16,12 @@ from mygit.release import (
     plan_release,
     start_release,
 )
-from mygit.release_notes import ReleaseNotesOptions, collect_release_notes
-from mygit.reporting import CommandOutcome
+from mygit.release_notes import (
+    ReleaseNotesOptions,
+    collect_release_notes,
+    render_notes_markdown,
+)
+from mygit.reporting import CommandOutcome, apply_quiet_ok
 
 
 def _register_plan(rel_sub: Any, common: argparse.ArgumentParser) -> None:
@@ -60,6 +64,11 @@ def _register_start(rel_sub: Any, common: argparse.ArgumentParser) -> None:
         help="Skip fetching remote refs before starting",
     )
     p_start.add_argument("--dry-run", action="store_true", help="Plan without mutating")
+    p_start.add_argument(
+        "--quiet-ok",
+        action="store_true",
+        help="Emit minimal summary on success (full detail on failure)",
+    )
 
 
 def _register_notes(rel_sub: Any, common: argparse.ArgumentParser) -> None:
@@ -74,6 +83,11 @@ def _register_notes(rel_sub: Any, common: argparse.ArgumentParser) -> None:
     p_notes.add_argument("--to", dest="to_ref", default="HEAD", help="Target ref")
     p_notes.add_argument(
         "--max-bytes", type=int, default=4096, help="Maximum serialized JSON bytes"
+    )
+    p_notes.add_argument(
+        "--include-markdown",
+        action="store_true",
+        help="Include rendered Markdown string alongside grouped sections in JSON",
     )
 
 
@@ -105,6 +119,11 @@ def _register_tag(rel_sub: Any, common: argparse.ArgumentParser) -> None:
     )
     p_tag.add_argument(
         "--max-bytes", type=int, default=4096, help="Maximum generated notes JSON bytes"
+    )
+    p_tag.add_argument(
+        "--quiet-ok",
+        action="store_true",
+        help="Emit minimal summary on success (full detail on failure)",
     )
 
 
@@ -143,7 +162,7 @@ def _handle_plan(
         command="release plan",
         exit_code=ExitCode(int(data["exit_code"])),
         data=data,
-        human_lines=[line, *data["warnings"]],
+        human_lines=[line, *data.get("warnings", [])],
     )
 
 
@@ -166,12 +185,20 @@ def _handle_start(
         config.safety,
     )
     line = f"{data['status']}: {data['new_branch']} ({data['new_tag']})"
-    return CommandOutcome(
+    outcome = CommandOutcome(
         command="release start",
         exit_code=ExitCode(int(data["exit_code"])),
         data=data,
-        human_lines=[line, *data["warnings"]],
+        human_lines=[line, *data.get("warnings", [])],
     )
+    if bool(args.quiet_ok):
+        summary = {
+            "branch": data["new_branch"],
+            "tag": data["new_tag"],
+            "status": data["status"],
+        }
+        return apply_quiet_ok(outcome, summary, line)
+    return outcome
 
 
 def _handle_notes(
@@ -184,9 +211,10 @@ def _handle_notes(
             to_ref=str(args.to_ref),
             max_bytes=int(args.max_bytes),
             tag_prefix=config.release.tag_prefix,
+            include_markdown=bool(args.include_markdown),
         ),
     )
-    markdown = str(data["markdown"]).strip()
+    markdown = render_notes_markdown(data["sections"]).strip()
     lines = markdown.splitlines() if markdown else ["No matching Conventional Commits."]
     return CommandOutcome(command="release notes", data=data, human_lines=lines)
 
@@ -210,12 +238,20 @@ def _handle_tag(
         config.safety,
     )
     line = f"{data['status']}: {data['tag']} (from {data['base_tag'] or 'root'})"
-    return CommandOutcome(
+    outcome = CommandOutcome(
         command="release tag",
         exit_code=ExitCode(int(data["exit_code"])),
         data=data,
-        human_lines=[line, *data["warnings"]],
+        human_lines=[line, *data.get("warnings", [])],
     )
+    if bool(args.quiet_ok):
+        summary = {
+            "tag": data["tag"],
+            "signed": data["signed"],
+            "status": data["status"],
+        }
+        return apply_quiet_ok(outcome, summary, line)
+    return outcome
 
 
 _RELEASE_DISPATCH = {

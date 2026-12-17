@@ -23,9 +23,11 @@ _FORMAT_HEADINGS: dict[str, str] = {
 _SNIPPET_BODY = (
     "Use `mygit` JSON commands to minimize token usage and stay safe:\n"
     "- Repo snapshot: `mygit context --recent 5 --with-diff-stat --json`\n"
-    "- Compact diff stats: `mygit diff-summary --json`\n"
+    "- Compact diff stats: `mygit diff-summary --json` (or `--stat-only`)\n"
     "- Compact history: `mygit log-compact -n 10 --json`\n"
     "- Multi-repo status: `mygit status-all --only-dirty --json`\n"
+    "- Parallel worktrees: `mygit wt create|list|clean --json`\n"
+    "- SemVer releases: `mygit release plan|start|notes|tag --quiet-ok --json`\n"
     '- Staged commit & push: `mygit up "<msg>" --staged --quiet-ok --json`\n'
     "- Read-only subagents: export `MYGIT_READ_ONLY=1` to block all mutations.\n"
     "- Guardrails: never bypass safety flags (`--allow-risky`, "

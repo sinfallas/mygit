@@ -15,6 +15,12 @@ All notable changes to **mygit** are documented in this file (Keep a Changelog /
   - Configurable `[release]` section in `config.toml` (`base_branches`, `remote`, `tag_prefix`).
 - **Diagnostics (`REQ-038`):**
   - Added a read-only `ssh-agent` diagnostic check (`SSH_AUTH_SOCK` + `ssh-add -l` with `5s` timeout) to `mygit doctor` reporting `PASS` with loaded key count or `SKIPPED` without modifying agent state or touching private keys.
+- **Token-Efficiency Optimizations (`REQ-016`, `REQ-019`, `REQ-020`, `REQ-021`, `REQ-029`, `REQ-037`):**
+  - Deduplicated redundant `data.exit_code` from minified `--json` envelopes (retained in `--pretty`).
+  - Hoisted `global_flags` in `mygit capabilities --json` and added `--command <prefix>` filtering (cutting scoped discovery payloads by ~77%).
+  - Added `--stat-only` and `--max-hunks N` (default `5`, 80-char header cap) to `mygit diff-summary`, expanded ignored lockfile/snapshot globs (`bun.lock`, `Pipfile.lock`, `flake.lock`, `pubspec.lock`, `packages.lock.json`, `*.snap`, `coverage.xml`), omitted empty `hunks` arrays, and capped `log-compact` lines at 140 chars.
+  - Made `mygit release notes --json` omit duplicate Markdown by default (`--include-markdown` opt-in, ~40–50% smaller), omitted empty `warnings`/`skipped_reserved` lists, returned `notes_bytes` instead of echoing full changelogs on `release tag`, and added `--quiet-ok` to `release start` and `release tag`.
+  - Shortened `head` commit hashes to 7 chars in `mygit wt list --json` and refreshed the `mygit agent-init` snippet.
 
 ## [2.2.0] - 2026-12-17
 

@@ -20,7 +20,11 @@ from mygit.git_runner import (
     run_git,
     run_git_checked,
 )
-from mygit.release_notes import ReleaseNotesOptions, collect_release_notes
+from mygit.release_notes import (
+    ReleaseNotesOptions,
+    collect_release_notes,
+    render_notes_markdown,
+)
 from mygit.release_semver import (
     SemVer,
     find_next_available_version,
@@ -153,6 +157,16 @@ def _require_allowed_base(repo: Path, base_branches: tuple[str, ...]) -> str:
     return branch
 
 
+def _attach_optional_lists(
+    payload: dict[str, Any], skipped: list[str], warnings: list[str]
+) -> dict[str, Any]:
+    if skipped:
+        payload["skipped_reserved"] = skipped
+    if warnings:
+        payload["warnings"] = warnings
+    return payload
+
+
 def plan_release(repo: Path, options: ReleasePlanOptions) -> dict[str, Any]:
     """Compute collision-free next SemVer tag and branch name read-only (REQ-036)."""
     bump_kind, branch_prefix = resolve_release_spec(options.release_type)
@@ -171,7 +185,7 @@ def plan_release(repo: Path, options: ReleasePlanOptions) -> dict[str, Any]:
         if from_tag is not None
         else format_semver((0, 0, 0), options.tag_prefix)
     )
-    return {
+    payload: dict[str, Any] = {
         "base_branch": base_branch,
         "release_type": options.release_type.strip().lower(),
         "bump_kind": bump_kind,
@@ -179,10 +193,10 @@ def plan_release(repo: Path, options: ReleasePlanOptions) -> dict[str, Any]:
         "has_previous_tag": from_tag is not None,
         "new_tag": new_tag,
         "new_branch": f"{branch_prefix}/{new_tag}",
-        "skipped_reserved": [format_semver(v, options.tag_prefix) for v in skipped],
-        "warnings": warnings,
         "exit_code": int(ExitCode.OK),
     }
+    skipped_tags = [format_semver(v, options.tag_prefix) for v in skipped]
+    return _attach_optional_lists(payload, skipped_tags, warnings)
 
 
 def _create_release_branch(repo: Path, plan: dict[str, Any], *, worktree: bool) -> str:
@@ -276,7 +290,7 @@ def _compose_tag_notes(
         ),
     )
     header = _build_default_tag_notes(repo, target, base_tag)
-    markdown = str(notes_data["markdown"]).strip()
+    markdown = render_notes_markdown(notes_data["sections"]).strip()
     body = f"{header}\n\n{markdown}\n" if markdown else f"{header}\n"
     return base_tag, body
 
@@ -363,16 +377,21 @@ def _tag_payload(
     meta: tuple[bool, list[str], str],
 ) -> dict[str, Any]:
     signed, warnings, status = meta
-    return {
+    payload: dict[str, Any] = {
         "tag": target.tag,
         "base_tag": base_tag or "",
         "branch": target.branch,
         "signed": signed,
-        "notes": notes,
-        "warnings": warnings,
         "status": status,
         "exit_code": int(ExitCode.OK),
     }
+    if status == "would_tag":
+        payload["notes"] = notes
+    else:
+        payload["notes_bytes"] = len(notes.encode("utf-8"))
+    if warnings:
+        payload["warnings"] = warnings
+    return payload
 
 
 def create_release_tag(

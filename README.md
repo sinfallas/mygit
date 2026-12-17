@@ -181,9 +181,9 @@ force_push = false
 | Command | Description |
 | :--- | :--- |
 | `mygit release plan <type> [--step N] [--no-fetch] [--json]` | Read-only collision-free SemVer calculation (`major\|minor\|patch\|feat\|fix\|hotfix\|rls`, `step >= 1`). Verifies a clean repo on `[release].base_branches`, skips versions already reserved across local/remote release branches and tags (starting from `v0.0.0` if no tags exist), and warns when the latest tag is not an ancestor of `HEAD`. |
-| `mygit release start <type> [--step N] [--worktree] [--no-fetch] [--dry-run] [--json]` | Creates `<prefix>/<tag>` (`release/`, `bugfix/`, or `hotfix/`, optionally in an isolated worktree via `--worktree`) and persists `branch.<name>.mygit-release-{base,type}` metadata. Blocked under `MYGIT_READ_ONLY=1` (`exit 6`). |
-| `mygit release notes [--from TAG] [--to HEAD] [--max-bytes 4096] [--json]` | Read-only Conventional Commits grouping (`Breaking Changes`, `Features`, `Fixes`, `Performance`, `Refactor`, `Chores`) excluding merge commits, strictly bounded to `<= max_bytes`. |
-| `mygit release tag [--no-edit] [--notes-file PATH] [--sign] [--dry-run] [--no-fetch] [--json]` | On a clean `<prefix>/vX.Y.Z` branch, computes the highest tag strictly lower than the target version as base (or repository root when none exist), rejects duplicate tags (`exit 2`), guards non-TTY execution without `--no-edit`/`--notes-file` (`exit 6`, never uses shell evaluation), and creates an annotated or GPG-signed (`-s`) tag with `--cleanup=verbatim` without auto-pushing. |
+| `mygit release start <type> [--step N] [--worktree] [--no-fetch] [--dry-run] [--quiet-ok] [--json]` | Creates `<prefix>/<tag>` (`release/`, `bugfix/`, or `hotfix/`, optionally in an isolated worktree via `--worktree`) and persists `branch.<name>.mygit-release-{base,type}` metadata. Blocked under `MYGIT_READ_ONLY=1` (`exit 6`). |
+| `mygit release notes [--from TAG] [--to HEAD] [--max-bytes 4096] [--include-markdown] [--json]` | Read-only Conventional Commits grouping (`Breaking Changes`, `Features`, `Fixes`, `Performance`, `Refactor`, `Chores`) excluding merge commits, strictly bounded to `<= max_bytes` (omits duplicate Markdown in JSON by default unless `--include-markdown` is passed). |
+| `mygit release tag [--no-edit] [--notes-file PATH] [--sign] [--dry-run] [--no-fetch] [--quiet-ok] [--json]` | On a clean `<prefix>/vX.Y.Z` branch, computes the highest tag strictly lower than the target version as base (or repository root when none exist), rejects duplicate tags (`exit 2`), guards non-TTY execution without `--no-edit`/`--notes-file` (`exit 6`, never uses shell evaluation), and creates an annotated or GPG-signed (`-s`) tag with `--cleanup=verbatim` without auto-pushing. |
 
 ### Parallel Worktrees
 | Command | Description |
@@ -205,14 +205,14 @@ force_push = false
 ### Token-Efficient AI Agent Features
 | Command / Flag | Description |
 | :--- | :--- |
-| `--json` / `--pretty` | Universal minified JSON envelope (`schema_version`, `command`, `ok`, `exit_code`, `data`) omitting empty `errors`/`hints` to cut LLM token overhead; pass `--pretty` for indented output. |
-| `--quiet-ok` | Pass-Quiet / Fail-Verbose mode on mutating commands: minimal summary on success, full diagnostics on failure. |
+| `--json` / `--pretty` | Universal minified JSON envelope (`schema_version`, `command`, `ok`, `exit_code`, `data`) omitting empty `errors`/`hints` and deduplicating `data.exit_code` to cut LLM token overhead; pass `--pretty` for indented output. |
+| `--quiet-ok` | Pass-Quiet / Fail-Verbose mode on mutating commands (`up`, `refresh`, `push`, `mirror sync`, `workspace clone`, `release start`, `release tag`): minimal summary on success, full diagnostics on failure. |
 | `mygit context [--recent N] [--with-diff-stat] --json` | Single-call compact snapshot (`<= 4 KB`) replacing 5–6 separate `git` commands. |
-| `mygit diff-summary [--base REF] [--staged] [--max-bytes 4096] --json` | File `+ins/-del` counts + hunk headers (`@@ ... @@`) for tracked diffs plus untracked files (when not `--staged`/`--base`), excluding lockfiles and binaries under a strict byte cap. |
-| `mygit log-compact [-n 10] [--since REF] [--max-bytes 2048] --json` | Single-line `sha7\|YYYY-MM-DD\|author\|subject` log under a strict byte cap. |
+| `mygit diff-summary [--base REF] [--staged] [--stat-only] [--max-hunks 5] [--max-bytes 4096] --json` | File `+ins/-del` counts + capped hunk headers (`@@ ... @@`, or omit hunks entirely with `--stat-only`) for tracked diffs plus untracked files, excluding lockfiles (`package-lock.json`, `bun.lock`, `uv.lock`, `Cargo.lock`, `*.snap`, `coverage.xml`) and binaries under a strict byte cap. |
+| `mygit log-compact [-n 10] [--since REF] [--max-bytes 2048] --json` | Single-line `sha7\|YYYY-MM-DD\|author\|subject` log (lines capped at 140 chars) under a strict byte cap. |
 | `mygit status-all [--only-dirty] [--workers N] [--max-bytes 4096] --json` | Read-only parallel multi-repository status summary across immediate subdirectories (`repo`, `branch`, `dirty`, `ahead`, `behind`, `counts`) under a strict byte cap. |
 | `mygit agent-init [--format agents-md\|claude\|cursor] [--write PATH] [--check] --json` | Emits, checks, or idempotently writes a compact (`<= 2 KB`) AI agent instruction snippet. |
-| `mygit capabilities --json` | Machine-readable discovery of commands, flags, exit codes, and active `[safety]` policy. |
+| `mygit capabilities [--command PREFIX] --json` | Machine-readable discovery of version, `global_flags`, commands (filterable by prefix with `--command`), exit codes, and active `[safety]` policy. |
 | Guardrails & Non-TTY Fail-Fast | Automatically injects `GIT_TERMINAL_PROMPT=0` and SSH `BatchMode=yes` when non-interactive; `MYGIT_READ_ONLY=1` blocks all mutations with exit code `6`. |
 
 ### Semantic Exit Codes
@@ -271,7 +271,7 @@ Use these commands **with `--json`** instead of verbose raw `git` calls to cut c
 | Agent Goal | Recommended `mygit` Command | Replaces / Benefit |
 | :--- | :--- | :--- |
 | Orient in a repository | `mygit context --recent 5 --with-diff-stat --json` | Replaces `git status`, `branch`, `remote -v`, `worktree list`, `stash list`, `log -n 5`, and `diff --stat` in **1 call (`<= 4 KB`)**. |
-| Review working-tree or PR changes | `mygit diff-summary --json` (or `--staged` / `--base main`) | Returns per-file `+ins/-del`, hunk headers (`@@ ... @@` with function names), and untracked files while skipping lockfiles & binaries under `--max-bytes`. |
+| Review working-tree or PR changes | `mygit diff-summary --json` (or `--stat-only` / `--staged` / `--base main`) | Returns per-file `+ins/-del`, capped hunk headers (`--max-hunks 5`), and untracked files while skipping lockfiles, snapshots & binaries under `--max-bytes` (**up to -96% vs raw `git diff`**). |
 | Read recent commit history | `mygit log-compact -n 10 --json` (or `--since <ref>`) | Single-line `sha7\|YYYY-MM-DD\|author\|subject` bounded to `<= 2 KB`. |
 | Survey a multi-repo directory | `mygit status-all --only-dirty --workers 4 --json` | Parallel read-only scan across dozens/hundreds of repos bounded to `<= 4 KB`. |
 | Isolate a parallel subagent task | `mygit wt create feat/<task> --base main --copy-file env.example --json` | Creates branch + sibling worktree + seeds safe config files while blocking secret globs. |
@@ -280,7 +280,7 @@ Use these commands **with `--json`** instead of verbose raw `git` calls to cut c
 | Stage-safe commit & push | `mygit up "<msg>" --staged --quiet-ok --json` | Skips `git add -A`, scans staged files for secrets/oversized blobs, pushes `HEAD` only (`-u` if needed), and returns a ~90-byte summary on OK. |
 | Push to multiple remotes | `mygit push --all-remotes --quiet-ok --json` | Tracks failed remotes for `--retry-failed` and emits compact output on success. |
 | Audit / sync forge mirrors | `mygit mirror status --json` / `mygit mirror sync --dry-run --json` | Zero-write drift check before syncing; fast-forward safe by default. |
-| Plan or cut a SemVer release | `mygit release plan feat --json`, `mygit release start feat --worktree --json`, `mygit release notes --json`, `mygit release tag --no-edit --json` | Collision-free SemVer reservation across local/remote refs, byte-capped Conventional Commit notes, and non-TTY-safe verbatim tagging (never auto-pushes). |
+| Plan or cut a SemVer release | `mygit release plan feat --json`, `mygit release start feat --worktree --quiet-ok --json`, `mygit release notes --json`, `mygit release tag --no-edit --quiet-ok --json` | Collision-free SemVer reservation across local/remote refs, compact byte-capped Conventional Commit notes (no duplicate Markdown), and non-TTY-safe verbatim tagging (never auto-pushes). |
 | Sandbox a read-only subagent | `MYGIT_READ_ONLY=1 mygit <cmd> --json` | Guarantees any mutating command aborts immediately with exit code `6`. |
 
 ### 3. JSON Envelope Contract
