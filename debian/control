@@ -23,6 +23,7 @@ Depends:
  ${misc:Depends},
  ${python3:Depends},
 Recommends:
+ git-lfs,
  gnupg,
 Description: CLI for daily Git workflows, multi-remote push, and mirroring
  Pure Python 3.11+ standard-library command-line tool that automates daily Git
