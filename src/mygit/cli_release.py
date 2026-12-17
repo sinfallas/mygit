@@ -110,6 +110,11 @@ def _register_tag(rel_sub: Any, common: argparse.ArgumentParser) -> None:
     )
     p_tag.add_argument("--sign", action="store_true", help="Create GPG-signed tag (-s)")
     p_tag.add_argument(
+        "--push",
+        action="store_true",
+        help="Push the release branch (-u) and created tag to [release].remote",
+    )
+    p_tag.add_argument(
         "--dry-run", action="store_true", help="Preview tag without creating"
     )
     p_tag.add_argument(
@@ -117,10 +122,11 @@ def _register_tag(rel_sub: Any, common: argparse.ArgumentParser) -> None:
         action="store_true",
         help="Skip fetching remote refs before tagging",
     )
-    p_tag.add_argument(
+    ai_grp = p_tag.add_argument_group("AI / Automation options")
+    ai_grp.add_argument(
         "--max-bytes", type=int, default=4096, help="Maximum generated notes JSON bytes"
     )
-    p_tag.add_argument(
+    ai_grp.add_argument(
         "--quiet-ok",
         action="store_true",
         help="Emit minimal summary on success (full detail on failure)",
@@ -131,9 +137,12 @@ def register_release_commands(
     subparsers: Any,
     common: argparse.ArgumentParser,
 ) -> None:
-    """Register `mygit release plan|start|notes|tag` subcommands."""
+    """Register `mygit release` (alias `rel`) subcommands (REQ-036, REQ-037, REQ-040)."""
     p_rel = subparsers.add_parser(
-        "release", parents=[common], help="SemVer release planning, notes, and tagging"
+        "release",
+        aliases=["rel"],
+        parents=[common],
+        help="SemVer release planning, notes, and tagging (alias: rel)",
     )
     rel_sub = p_rel.add_subparsers(dest="release_action")
     _register_plan(rel_sub, common)
@@ -219,6 +228,17 @@ def _handle_notes(
     return CommandOutcome(command="release notes", data=data, human_lines=lines)
 
 
+def _tag_quiet_summary(data: dict[str, Any]) -> dict[str, Any]:
+    summary: dict[str, Any] = {
+        "tag": data["tag"],
+        "signed": data["signed"],
+        "status": data["status"],
+    }
+    if data.get("pushed"):
+        summary["pushed"] = True
+    return summary
+
+
 def _handle_tag(
     args: argparse.Namespace, config: AppConfig, cwd: Path
 ) -> CommandOutcome:
@@ -229,6 +249,7 @@ def _handle_tag(
             no_edit=bool(args.no_edit),
             notes_file=args.notes_file,
             sign=bool(args.sign),
+            push=bool(args.push),
             dry_run=bool(args.dry_run),
             no_fetch=bool(args.no_fetch),
             remote=rel.remote,
@@ -237,7 +258,10 @@ def _handle_tag(
         ),
         config.safety,
     )
-    line = f"{data['status']}: {data['tag']} (from {data['base_tag'] or 'root'})"
+    suffix = " & pushed" if data.get("pushed") else ""
+    line = (
+        f"{data['status']}{suffix}: {data['tag']} (from {data['base_tag'] or 'root'})"
+    )
     outcome = CommandOutcome(
         command="release tag",
         exit_code=ExitCode(int(data["exit_code"])),
@@ -245,12 +269,7 @@ def _handle_tag(
         human_lines=[line, *data.get("warnings", [])],
     )
     if bool(args.quiet_ok):
-        summary = {
-            "tag": data["tag"],
-            "signed": data["signed"],
-            "status": data["status"],
-        }
-        return apply_quiet_ok(outcome, summary, line)
+        return apply_quiet_ok(outcome, _tag_quiet_summary(data), line)
     return outcome
 
 

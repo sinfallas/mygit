@@ -52,7 +52,7 @@ pip install --no-build-isolation .
 # Or invoke as a Python module:
 PYTHONPATH=src python3 -m mygit --help
 # Or install directly from a GitHub release tag:
-pipx install git+https://github.com/sinfallas/mygit.git@v2.3.0
+pipx install git+https://github.com/sinfallas/mygit.git@v2.4.0
 ```
 
 ## Quick Start
@@ -176,14 +176,15 @@ force_push = false
 | `mygit reset-soft` / `reset-hard --yes` | Resets `HEAD~1` (`reset-hard` requires confirmation or `--yes`). |
 | `mygit config First Last email` | Configures Git `user.name` and `user.email` (`--local` optional). |
 | `mygit sconfig <KEY_ID>` | Enables GPG commit signing (`--local` optional). |
+| `mygit upgrade [--check] [--yes]` | Checks PyPI (`mygit-cli`) over HTTPS and safely upgrades `uv tool` / `pipx` / `pip` installs (never mutates `.deb`/`apt` or source checkouts; returns exact manual instructions instead). Interactive human TTYs also receive a passive 24h cached update notice on `stderr` (disabled with `MYGIT_NO_UPDATE_CHECK=1`, `CI=1`, `MYGIT_READ_ONLY=1`, or `--json`). |
 
-### SemVer Release Workflow
+### SemVer Release Workflow (`mygit release` / short alias `mygit rel`)
 | Command | Description |
 | :--- | :--- |
-| `mygit release plan <type> [--step N] [--no-fetch] [--json]` | Read-only collision-free SemVer calculation (`major\|minor\|patch\|feat\|fix\|hotfix\|rls`, `step >= 1`). Verifies a clean repo on `[release].base_branches`, skips versions already reserved across local/remote release branches and tags (starting from `v0.0.0` if no tags exist), and warns when the latest tag is not an ancestor of `HEAD`. |
-| `mygit release start <type> [--step N] [--worktree] [--no-fetch] [--dry-run] [--quiet-ok] [--json]` | Creates `<prefix>/<tag>` (`release/`, `bugfix/`, or `hotfix/`, optionally in an isolated worktree via `--worktree`) and persists `branch.<name>.mygit-release-{base,type}` metadata. Blocked under `MYGIT_READ_ONLY=1` (`exit 6`). |
-| `mygit release notes [--from TAG] [--to HEAD] [--max-bytes 4096] [--include-markdown] [--json]` | Read-only Conventional Commits grouping (`Breaking Changes`, `Features`, `Fixes`, `Performance`, `Refactor`, `Chores`) excluding merge commits, strictly bounded to `<= max_bytes` (omits duplicate Markdown in JSON by default unless `--include-markdown` is passed). |
-| `mygit release tag [--no-edit] [--notes-file PATH] [--sign] [--dry-run] [--no-fetch] [--quiet-ok] [--json]` | On a clean `<prefix>/vX.Y.Z` branch, computes the highest tag strictly lower than the target version as base (or repository root when none exist), rejects duplicate tags (`exit 2`), guards non-TTY execution without `--no-edit`/`--notes-file` (`exit 6`, never uses shell evaluation), and creates an annotated or GPG-signed (`-s`) tag with `--cleanup=verbatim` without auto-pushing. |
+| `mygit rel plan <type> [--step N] [--no-fetch] [--json]` | Read-only collision-free SemVer calculation (`major\|minor\|patch\|feat\|fix\|hotfix\|rls`, `step >= 1`). Verifies a clean repo on `[release].base_branches`, skips versions already reserved across local/remote release branches and tags (starting from `v0.0.0` if no tags exist), and warns when the latest tag is not an ancestor of `HEAD`. |
+| `mygit rel start <type> [--step N] [--worktree] [--no-fetch] [--dry-run] [--quiet-ok] [--json]` | Creates `<prefix>/<tag>` (`release/`, `bugfix/`, or `hotfix/`, optionally in an isolated worktree via `--worktree`) and persists `branch.<name>.mygit-release-{base,type}` metadata. Blocked under `MYGIT_READ_ONLY=1` (`exit 6`). |
+| `mygit rel notes [--from TAG] [--to HEAD] [--max-bytes 4096] [--include-markdown] [--json]` | Read-only Conventional Commits grouping (`Breaking Changes`, `Features`, `Fixes`, `Performance`, `Refactor`, `Chores`) excluding merge commits, strictly bounded to `<= max_bytes` (omits duplicate Markdown in JSON by default unless `--include-markdown` is passed). |
+| `mygit rel tag [--no-edit] [--notes-file PATH] [--sign] [--push] [--dry-run] [--no-fetch] [--quiet-ok] [--json]` | On a clean `<prefix>/vX.Y.Z` branch, computes the highest tag strictly lower than the target version as base (or repository root when none exist), rejects duplicate tags (`exit 2`), guards non-TTY execution without `--no-edit`/`--notes-file` (`exit 6`, never uses shell evaluation), creates an annotated or GPG-signed (`-s`) tag with `--cleanup=verbatim`, and pushes branch + tag only when `--push` is explicitly passed. |
 
 ### Parallel Worktrees
 | Command | Description |

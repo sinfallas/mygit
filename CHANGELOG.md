@@ -4,6 +4,17 @@ All notable changes to **mygit** are documented in this file (Keep a Changelog /
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-17
+
+### Added
+- **Human-first ergonomics with zero AI token/latency overhead (`REQ-039`, `REQ-040`):**
+  - Concise human-readable output formatters for `mygit status-all`, `mygit diff-summary`, and `mygit context` when invoked without `--json` (listing dirty/scanned repositories with branch/ahead/behind badges, touched files with `+ins/-del`, and context summaries while leaving `--json` payloads unchanged).
+  - Grouped `--help` output separating common human options from `AI / Automation options`.
+  - Short `mygit rel` alias for `mygit release` (without duplicating entries in `capabilities`) and opt-in `mygit release tag --push` to push the release branch (`-u`) and tag in one step while keeping default `release tag` strictly local.
+- **Safe PyPI update notifications & `mygit upgrade` (`REQ-041`):**
+  - Added `mygit upgrade [--check] [--yes] [--json]` detecting installation method (`uv-tool`, `pipx`, `pip`, `deb-apt`, `source`), querying PyPI over HTTPS, executing argument-list upgrades only for PyPI-managed installs after confirmation (honoring `MYGIT_READ_ONLY=1` with exit `6`), and refusing to mutate `.deb`/`apt` or source checkouts while printing exact manual upgrade instructions.
+  - Added a passive 24-hour cached (`~/.cache/mygit/update-check.json`, `0600`) single-line `stderr` update notice strictly for interactive human TTYs without `--json` (`0` HTTP calls and `0` extra bytes for AI agents, `--json`, `CI`, `MYGIT_READ_ONLY=1`, or `MYGIT_NO_UPDATE_CHECK=1`).
+
 ## [2.3.0] - 2026-12-17
 
 ### Added

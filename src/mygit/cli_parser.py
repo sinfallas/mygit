@@ -21,19 +21,20 @@ class _MyGitParser(argparse.ArgumentParser):
 
 def _common_flags_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument(
+    ai_grp = common.add_argument_group("AI / Automation options")
+    ai_grp.add_argument(
         "--json",
         action="store_true",
         default=argparse.SUPPRESS,
         help="Emit minified JSON envelope (REQ-015, REQ-019)",
     )
-    common.add_argument(
+    ai_grp.add_argument(
         "--pretty",
         action="store_true",
         default=argparse.SUPPRESS,
         help="Pretty-print JSON output (implies readable indentation)",
     )
-    common.add_argument(
+    ai_grp.add_argument(
         "--config",
         type=Path,
         default=argparse.SUPPRESS,
@@ -61,12 +62,13 @@ def _add_up_flags(parser: argparse.ArgumentParser, *, default_sign: bool) -> Non
         help="Commit staged changes only (skip git add -A)",
     )
     parser.add_argument("--dry-run", action="store_true", help="Plan without mutating")
-    parser.add_argument(
+    ai_grp = parser.add_argument_group("AI / Automation options")
+    ai_grp.add_argument(
         "--allow-risky",
         action="store_true",
         help="Bypass [safety] pre-commit risk checks",
     )
-    parser.add_argument(
+    ai_grp.add_argument(
         "--quiet-ok",
         action="store_true",
         help="Emit minimal summary on success (full detail on failure)",
@@ -226,19 +228,20 @@ def _register_meta_and_ai_commands(
     )
     p_diff.add_argument("--base", default=None, help="Base ref to diff against")
     p_diff.add_argument("--staged", action="store_true", help="Inspect staged diff")
-    p_diff.add_argument("--max-bytes", type=int, default=4096)
-    p_diff.add_argument(
+    p_diff.add_argument("--include-lockfiles", action="store_true")
+    diff_ai = p_diff.add_argument_group("AI / Automation options")
+    diff_ai.add_argument("--max-bytes", type=int, default=4096)
+    diff_ai.add_argument(
         "--max-hunks",
         type=int,
         default=5,
         help="Max hunk headers per file (0 disables)",
     )
-    p_diff.add_argument(
+    diff_ai.add_argument(
         "--stat-only",
         action="store_true",
         help="Omit hunk headers for ultra-compact file stats",
     )
-    p_diff.add_argument("--include-lockfiles", action="store_true")
     p_log = subparsers.add_parser(
         "log-compact",
         parents=[common],
@@ -255,6 +258,15 @@ def _register_meta_and_ai_commands(
     p_sall.add_argument("--only-dirty", action="store_true")
     p_sall.add_argument("--max-bytes", type=int, default=4096)
     p_sall.add_argument("--workers", type=int, default=None)
+    p_upg = subparsers.add_parser(
+        "upgrade",
+        parents=[common],
+        help="Check PyPI for updates and upgrade safely via detected installer",
+    )
+    p_upg.add_argument(
+        "--check", action="store_true", help="Check PyPI version without installing"
+    )
+    p_upg.add_argument("--yes", action="store_true", help="Confirm without prompting")
     p_cap = subparsers.add_parser(
         "capabilities", parents=[common], help="Machine-readable CLI capabilities"
     )

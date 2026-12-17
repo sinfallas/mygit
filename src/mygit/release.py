@@ -66,11 +66,12 @@ class ReleaseStartOptions:
 
 @dataclass(frozen=True)
 class ReleaseTagOptions:
-    """Options for creating an annotated or GPG-signed release tag (REQ-037)."""
+    """Options for creating an annotated or GPG-signed release tag (REQ-037, REQ-040)."""
 
     no_edit: bool = False
     notes_file: Path | None = None
     sign: bool = False
+    push: bool = False
     dry_run: bool = False
     no_fetch: bool = False
     remote: str = "origin"
@@ -394,13 +395,40 @@ def _tag_payload(
     return payload
 
 
+def _push_release_refs(repo: Path, remote: str, target: _ReleaseTarget) -> None:
+    run_git_checked(["push", "-u", remote, target.branch], GitRunOptions(cwd=repo))
+    run_git_checked(["push", remote, target.tag], GitRunOptions(cwd=repo))
+
+
+def _attach_push_state(
+    payload: dict[str, Any], *, push: bool, dry_run: bool
+) -> dict[str, Any]:
+    if push:
+        payload["pushed"] = not dry_run
+    return payload
+
+
+def _finalize_release_tag(
+    repo: Path,
+    target: _ReleaseTarget,
+    spec: tuple[str, ReleaseTagOptions],
+    runtime: TagRuntime | None,
+) -> str:
+    _notes, options = spec
+    active_runtime = runtime if runtime is not None else TagRuntime()
+    final_notes = _apply_tag_with_runtime(repo, target, spec, active_runtime)
+    if options.push:
+        _push_release_refs(repo, options.remote, target)
+    return final_notes
+
+
 def create_release_tag(
     repo: Path,
     options: ReleaseTagOptions,
     safety: SafetyConfig,
     runtime: TagRuntime | None = None,
 ) -> dict[str, Any]:
-    """Create an annotated or GPG-signed release tag on a release branch (REQ-037)."""
+    """Create an annotated or GPG-signed release tag on a release branch (REQ-037, REQ-040)."""
     if not options.dry_run:
         ensure_writable(safety, "release tag")
     _require_clean_repo(repo)
@@ -409,16 +437,15 @@ def create_release_tag(
     _ensure_tag_absent(repo, target.tag)
     base_tag, notes = _compose_tag_notes(repo, target, options)
     if options.dry_run:
-        return _tag_payload(
+        preview = _tag_payload(
             target, base_tag, notes, (options.sign, warnings, "would_tag")
         )
-    active_runtime = runtime if runtime is not None else TagRuntime()
-    final_notes = _apply_tag_with_runtime(
-        repo, target, (notes, options), active_runtime
-    )
-    return _tag_payload(
+        return _attach_push_state(preview, push=options.push, dry_run=True)
+    final_notes = _finalize_release_tag(repo, target, (notes, options), runtime)
+    result = _tag_payload(
         target, base_tag, final_notes, (options.sign, warnings, "tagged")
     )
+    return _attach_push_state(result, push=options.push, dry_run=False)
 
 
 __all__ = [

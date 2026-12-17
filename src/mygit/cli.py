@@ -42,6 +42,11 @@ from mygit.daily import (
 )
 from mygit.doctor import init_config_file, run_doctor
 from mygit.errors import ConfigError, ExitCode, MyGitError
+from mygit.human_views import (
+    format_context_human,
+    format_diff_summary_human,
+    format_status_all_human,
+)
 from mygit.mirror import (
     MirrorStatusOptions,
     MirrorSyncOptions,
@@ -62,6 +67,8 @@ from mygit.reporting import (
     outcome_from_error,
 )
 from mygit.safety import ensure_writable
+from mygit.update_notice import maybe_get_update_notice, should_check_updates
+from mygit.upgrade import UpgradeOptions, run_upgrade
 from mygit.worktree_ops import WorktreeSeedOptions, seed_worktree_files
 
 HandlerFn = Callable[[argparse.Namespace, AppConfig, Path], CommandOutcome]
@@ -381,8 +388,9 @@ def _handle_meta(
             recent=int(args.recent), with_diff_stat=bool(args.with_diff_stat)
         )
         data = collect_repo_context(cwd, ctx_opts)
-        line = f"{data['branch']}@{data['head']} dirty={data['dirty']} remotes={len(data['remotes'])}"
-        return CommandOutcome(command="context", data=data, human_lines=[line])
+        return CommandOutcome(
+            command="context", data=data, human_lines=format_context_human(data)
+        )
     data = collect_capabilities(
         config, command_filter=getattr(args, "command_filter", None)
     )
@@ -410,11 +418,9 @@ def _handle_ai_views(
                 max_hunks=int(args.max_hunks),
             ),
         )
-        line = (
-            f"files={data['files_total']} +{data['ins_total']}/-{data['del_total']} "
-            f"truncated={data['truncated']}"
+        return CommandOutcome(
+            command=cmd, data=data, human_lines=format_diff_summary_human(data)
         )
-        return CommandOutcome(command=cmd, data=data, human_lines=[line])
     data = collect_log_compact(
         cwd,
         LogCompactOptions(
@@ -439,11 +445,36 @@ def _handle_status_all(
             workers=_resolve_batch_workers(args, config),
         ),
     )
-    line = (
-        f"repos={data['total_repos']} dirty={data['dirty_repos']} "
-        f"truncated={data['truncated']}"
+    return CommandOutcome(
+        command="status-all", data=data, human_lines=format_status_all_human(data)
     )
-    return CommandOutcome(command="status-all", data=data, human_lines=[line])
+
+
+def _handle_upgrade(
+    args: argparse.Namespace, config: AppConfig, cwd: Path
+) -> CommandOutcome:
+    _ = cwd
+    data = run_upgrade(
+        UpgradeOptions(
+            check=bool(args.check),
+            yes=bool(args.yes),
+            timeout_sec=min(config.defaults.http_timeout_sec, 10),
+        ),
+        config.safety,
+    )
+    line = (
+        f"upgrade ({data['install_method']}): {data['status']} "
+        f"{data['current_version']} -> {data['latest_version']}"
+    )
+    lines = [line]
+    if data["status"] in {"update_available", "manual_required"}:
+        lines.append(f"Run: {data['upgrade_command']}")
+    return CommandOutcome(
+        command="upgrade",
+        exit_code=ExitCode(int(data["exit_code"])),
+        data=data,
+        human_lines=lines,
+    )
 
 
 _DISPATCH: dict[str, HandlerFn] = {
@@ -477,6 +508,8 @@ _DISPATCH: dict[str, HandlerFn] = {
     "workspace": handle_workspace,
     "timer": handle_timer,
     "release": handle_release,
+    "rel": handle_release,
+    "upgrade": _handle_upgrade,
 }
 
 
@@ -487,6 +520,14 @@ def _dispatch_parsed(args: argparse.Namespace, cwd: Path) -> CommandOutcome:
         return handler(args, config, cwd)
     except MyGitError as exc:
         return outcome_from_error(str(args.command), exc)
+
+
+def _maybe_emit_update_notice(command: str, *, as_json: bool) -> None:
+    if not should_check_updates(as_json=as_json, command=command):
+        return
+    notice = maybe_get_update_notice()
+    if notice:
+        sys.stderr.write(f"{notice}\n")
 
 
 def run_cli(argv: Sequence[str] | None = None, *, cwd: Path | None = None) -> int:
@@ -502,11 +543,14 @@ def run_cli(argv: Sequence[str] | None = None, *, cwd: Path | None = None) -> in
         parser.print_help()
         return int(ExitCode.OK)
     outcome = _dispatch_parsed(args, cwd or Path.cwd())
+    as_json = bool(getattr(args, "json", False))
     emit_opts = EmitOptions(
-        as_json=bool(getattr(args, "json", False)),
+        as_json=as_json,
         pretty=bool(getattr(args, "pretty", False)),
     )
-    return emit_outcome(outcome, emit_opts)
+    code = emit_outcome(outcome, emit_opts)
+    _maybe_emit_update_notice(str(args.command), as_json=as_json)
+    return code
 
 
 def main() -> None:

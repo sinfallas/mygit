@@ -197,12 +197,14 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
             "--no-edit",
             "--notes-file",
             "--sign",
+            "--push",
             "--dry-run",
             "--no-fetch",
             "--max-bytes",
             "--quiet-ok",
         ],
     },
+    {"name": "upgrade", "mutates": True, "flags": ["--check", "--yes"]},
     {"name": "capabilities", "mutates": False, "flags": ["--command"]},
 )
 
