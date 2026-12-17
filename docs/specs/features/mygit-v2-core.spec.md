@@ -42,6 +42,9 @@
 - **REQ-033** `[SHOULD]` (`Event-driven`): WHEN running `mygit agent-init [--format agents-md|claude|cursor] [--check] [--write PATH] [--json]`, THE SYSTEM SHALL emit a bounded (`<= 2048 bytes`) AI agent integration snippet, verify marker presence with `--check` (exit `0` when present, `5` when absent), or idempotently write/update a delimited marker block to `--write PATH` while honoring `MYGIT_READ_ONLY=1` with exit code `6`.
 - **REQ-034** `[MUST]` (`Event-driven`): WHEN running `mygit workspace clone <provider> [--dir PATH] [--include GLOB ...] [--exclude GLOB ...] [--workers N] [--dry-run] [--quiet-ok] [--json]`, THE SYSTEM SHALL discover repositories from the configured API provider, apply glob filters, skip existing local directories (`SKIPPED_EXISTS`), clone missing repositories concurrently (`workers >= 1`) with fault isolation (exit `5` on partial failure), and block mutations under `MYGIT_READ_ONLY=1` with exit code `6`.
 - **REQ-035** `[SHOULD]` (`Event-driven`): WHEN running `mygit timer install [--on-calendar EXPR] [--pipeline NAME] [--unit-dir PATH] [--dry-run]`, `mygit timer status [--unit-dir PATH]`, or `mygit timer remove [--unit-dir PATH]`, THE SYSTEM SHALL manage non-root `systemd --user` units (`mygit-mirror.service` and `mygit-mirror.timer`) using argument lists without shell execution and block mutating operations under `MYGIT_READ_ONLY=1` with exit code `6`.
+- **REQ-036** `[MUST]` (`Event-driven`): WHEN running `mygit release plan <type> [--step N] [--no-fetch] [--json]` or `mygit release start <type> [--step N] [--worktree] [--no-fetch] [--dry-run] [--json]` (accepting `major|minor|patch|feat|fix|hotfix|rls` with `step >= 1`), THE SYSTEM SHALL verify the working tree is clean and on an allowed `[release] base_branches` branch, scan `refs/tags`, `refs/heads`, and `refs/remotes` to skip reserved `vX.Y.Z` versions (starting from `v0.0.0` when `0` tags exist), warn when the latest tag is not an ancestor of `HEAD`, and on `start` create `<prefix>/<tag>` (`release/`, `bugfix/`, or `hotfix/`, optionally in an isolated worktree via `--worktree`) persisting `branch.<name>.mygit-release-base` and `branch.<name>.mygit-release-type` while blocking mutations under `MYGIT_READ_ONLY=1` with exit code `6`.
+- **REQ-037** `[MUST]` (`Event-driven`): WHEN running `mygit release notes [--from TAG] [--to HEAD] [--max-bytes 4096] [--json]`, THE SYSTEM SHALL group non-merge Conventional Commits into `Breaking Changes`, `Features`, `Fixes`, `Performance`, `Refactor`, and `Chores` strictly bounded to `<= max_bytes` (setting `truncated: true` when clipped). WHEN running `mygit release tag [--no-edit] [--notes-file PATH] [--sign] [--dry-run] [--json]` on a clean `<prefix>/vX.Y.Z` branch, THE SYSTEM SHALL resolve the highest tag strictly lower than the target version as base (or repository root when `0` prior tags exist), reject duplicate tags with exit code `2`, block interactive editor execution in non-TTY environments without `--no-edit` or `--notes-file` with exit code `6` (using argument lists without shell evaluation), create an annotated or GPG-signed (`-s`) tag with `--cleanup=verbatim`, and block mutations under `MYGIT_READ_ONLY=1` with exit code `6` without auto-pushing.
+- **REQ-038** `[SHOULD]` (`Event-driven`): WHEN running `mygit doctor [--json]`, THE SYSTEM SHALL run a read-only `ssh-agent` diagnostic check (`SSH_AUTH_SOCK` and loaded key count via `ssh-add -l` with timeout `<= 5s`) reporting `PASS` when keys are loaded or `SKIPPED` when no agent or keys are active without modifying agent state or reading private keys.
 
 ## 2. Out of Scope (Anti-YAGNI)
 
@@ -62,7 +65,7 @@
 
 | REQ-ID | Priority | Status | Implementation | Verification Test | Notes |
 | :--- | :---: | :---: | :--- | :--- | :--- |
-| REQ-001 | MUST | PASS | `src/mygit/config.py:L309` | `tests/unit/test_core.unit.py:L104` | Agnostic TOML config & 0600 permissions |
+| REQ-001 | MUST | PASS | `src/mygit/config.py:L326` | `tests/unit/test_core.unit.py:L104` | Agnostic TOML config & 0600 permissions |
 | REQ-002 | MUST | PASS | `src/mygit/tokens.py:L98` | `tests/unit/test_core.unit.py:L181` | Token precedence (env/file/cmd), HTTPS & redaction |
 | REQ-003 | MUST | RETIRED | `N/A` | `N/A` | Permanently retired to allow parallel execution |
 | REQ-004 | MUST | PASS | `src/mygit/daily.py:L91` | `tests/unit/test_hardening.unit.py:L320` | up/sup/refresh, *-all, --staged, --all-branches, --quiet-ok |
@@ -75,9 +78,9 @@
 | REQ-011 | MUST | PASS | `src/mygit/mirror.py:L393` | `tests/integration/test_e2e_mirror.int.py:L90` | Isolated temp bare dir, opt-in --cache-dir & clean refspecs |
 | REQ-012 | MUST | PASS | `src/mygit/mirror.py:L393` | `tests/unit/test_providers_mirror_cli.unit.py:L372` | Fault isolation across batch targets (exit 5) |
 | REQ-013 | MUST | PASS | `src/mygit/doctor.py:L73` | `tests/unit/test_daily_remotes_doctor.unit.py:L229` | English init (0600) & doctor diagnostics |
-| REQ-014 | MUST | PASS | `src/mygit/cli.py:L486` | `tests/unit/test_providers_mirror_cli.unit.py:L465` | English CLI, pure stdlib package, ./mygit launcher, help <= 2s |
-| REQ-015 | MUST | PASS | `src/mygit/cli.py:L486` | `tests/unit/test_core.unit.py:L222` | Semantic exit codes (0,1,2,4,5,6) & no-TTY |
-| REQ-016 | MUST | PASS | `src/mygit/context.py:L329` | `tests/unit/test_core.unit.py:L359` | Enriched compact context <= 4KB & capabilities |
+| REQ-014 | MUST | PASS | `src/mygit/cli.py:L488` | `tests/unit/test_providers_mirror_cli.unit.py:L465` | English CLI, pure stdlib package, ./mygit launcher, help <= 2s |
+| REQ-015 | MUST | PASS | `src/mygit/cli.py:L488` | `tests/unit/test_core.unit.py:L222` | Semantic exit codes (0,1,2,4,5,6) & no-TTY |
+| REQ-016 | MUST | PASS | `src/mygit/context.py:L365` | `tests/unit/test_core.unit.py:L359` | Enriched compact context <= 4KB & capabilities |
 | REQ-017 | MUST | PASS | `src/mygit/safety.py:L165` | `tests/unit/test_core.unit.py:L273` | Secret scan, MYGIT_READ_ONLY & protected branches |
 | REQ-018 | MUST | PASS | `src/mygit/daily.py:L293` | `tests/unit/test_daily_remotes_doctor.unit.py:L123` | wt create & wt clean --merged (DIRTY_SKIPPED) |
 | REQ-019 | MUST | PASS | `src/mygit/reporting.py:L99` | `tests/unit/test_core.unit.py:L315` | Minified JSON, --pretty & --quiet-ok |
@@ -97,3 +100,6 @@
 | REQ-033 | SHOULD | PASS | `src/mygit/agent_init.py:L105` | `tests/unit/test_notifications_agent_init.unit.py:L210` | AI agent snippet generator & idempotent agent-init |
 | REQ-034 | MUST | PASS | `src/mygit/workspace.py:L168` | `tests/unit/test_workspace_timer.unit.py:L113` | Parallel workspace clone from API provider |
 | REQ-035 | SHOULD | PASS | `src/mygit/timer.py:L145` | `tests/unit/test_workspace_timer.unit.py:L356` | Non-root systemd --user timer management |
+| REQ-036 | MUST | PASS | `src/mygit/release.py:L156` | `tests/unit/test_release_engine.unit.py:L101` | SemVer release plan & start with reservation skipping & --worktree |
+| REQ-037 | MUST | PASS | `src/mygit/release.py:L378` | `tests/unit/test_release_engine.unit.py:L272` | Conventional Commit release notes & non-TTY-safe verbatim tag |
+| REQ-038 | SHOULD | PASS | `src/mygit/doctor.py:L119` | `tests/unit/test_release_cli_doctor.unit.py:L160` | Read-only ssh-agent diagnostic check in doctor |

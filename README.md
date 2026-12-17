@@ -52,7 +52,7 @@ pip install --no-build-isolation .
 # Or invoke as a Python module:
 PYTHONPATH=src python3 -m mygit --help
 # Or install directly from a GitHub release tag:
-pipx install git+https://github.com/sinfallas/mygit.git@v2.2.0
+pipx install git+https://github.com/sinfallas/mygit.git@v2.3.0
 ```
 
 ## Quick Start
@@ -66,7 +66,7 @@ pipx install git+https://github.com/sinfallas/mygit.git@v2.2.0
    export MYGIT_GITHUB_TOKEN="..."
    export MYGIT_GITLAB_TOKEN="..."
    ```
-3. Verify Git, config, SSH, and API connectivity:
+3. Verify Git, `ssh-agent`, config, SSH, and API connectivity:
    ```bash
    mygit doctor
    ```
@@ -99,6 +99,12 @@ secret_path_globs = [".env", ".env.*", "*.pem", "*.key", "id_rsa", "id_ed25519"]
 [worktree]
 # Optional opt-in relative files copied into newly created worktrees (secret globs blocked unless --allow-risky)
 # copy_files = ["env.example"]
+
+[release]
+# Optional SemVer release workflow defaults (used by mygit release plan|start|notes|tag)
+# base_branches = ["main", "master", "staging"]
+# remote = "origin"
+# tag_prefix = "v"
 
 [notifications]
 # Optional bounded post-mirror notifications (HTTPS required unless allow_insecure_http = true)
@@ -170,6 +176,14 @@ force_push = false
 | `mygit reset-soft` / `reset-hard --yes` | Resets `HEAD~1` (`reset-hard` requires confirmation or `--yes`). |
 | `mygit config First Last email` | Configures Git `user.name` and `user.email` (`--local` optional). |
 | `mygit sconfig <KEY_ID>` | Enables GPG commit signing (`--local` optional). |
+
+### SemVer Release Workflow
+| Command | Description |
+| :--- | :--- |
+| `mygit release plan <type> [--step N] [--no-fetch] [--json]` | Read-only collision-free SemVer calculation (`major\|minor\|patch\|feat\|fix\|hotfix\|rls`, `step >= 1`). Verifies a clean repo on `[release].base_branches`, skips versions already reserved across local/remote release branches and tags (starting from `v0.0.0` if no tags exist), and warns when the latest tag is not an ancestor of `HEAD`. |
+| `mygit release start <type> [--step N] [--worktree] [--no-fetch] [--dry-run] [--json]` | Creates `<prefix>/<tag>` (`release/`, `bugfix/`, or `hotfix/`, optionally in an isolated worktree via `--worktree`) and persists `branch.<name>.mygit-release-{base,type}` metadata. Blocked under `MYGIT_READ_ONLY=1` (`exit 6`). |
+| `mygit release notes [--from TAG] [--to HEAD] [--max-bytes 4096] [--json]` | Read-only Conventional Commits grouping (`Breaking Changes`, `Features`, `Fixes`, `Performance`, `Refactor`, `Chores`) excluding merge commits, strictly bounded to `<= max_bytes`. |
+| `mygit release tag [--no-edit] [--notes-file PATH] [--sign] [--dry-run] [--no-fetch] [--json]` | On a clean `<prefix>/vX.Y.Z` branch, computes the highest tag strictly lower than the target version as base (or repository root when none exist), rejects duplicate tags (`exit 2`), guards non-TTY execution without `--no-edit`/`--notes-file` (`exit 6`, never uses shell evaluation), and creates an annotated or GPG-signed (`-s`) tag with `--cleanup=verbatim` without auto-pushing. |
 
 ### Parallel Worktrees
 | Command | Description |
@@ -266,6 +280,7 @@ Use these commands **with `--json`** instead of verbose raw `git` calls to cut c
 | Stage-safe commit & push | `mygit up "<msg>" --staged --quiet-ok --json` | Skips `git add -A`, scans staged files for secrets/oversized blobs, pushes `HEAD` only (`-u` if needed), and returns a ~90-byte summary on OK. |
 | Push to multiple remotes | `mygit push --all-remotes --quiet-ok --json` | Tracks failed remotes for `--retry-failed` and emits compact output on success. |
 | Audit / sync forge mirrors | `mygit mirror status --json` / `mygit mirror sync --dry-run --json` | Zero-write drift check before syncing; fast-forward safe by default. |
+| Plan or cut a SemVer release | `mygit release plan feat --json`, `mygit release start feat --worktree --json`, `mygit release notes --json`, `mygit release tag --no-edit --json` | Collision-free SemVer reservation across local/remote refs, byte-capped Conventional Commit notes, and non-TTY-safe verbatim tagging (never auto-pushes). |
 | Sandbox a read-only subagent | `MYGIT_READ_ONLY=1 mygit <cmd> --json` | Guarantees any mutating command aborts immediately with exit code `6`. |
 
 ### 3. JSON Envelope Contract

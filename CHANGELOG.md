@@ -4,6 +4,18 @@ All notable changes to **mygit** are documented in this file (Keep a Changelog /
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-17
+
+### Added
+- **SemVer release workflow (`REQ-036`, `REQ-037`):**
+  - `mygit release plan <type> [--step N] [--no-fetch] [--json]`: read-only collision-free SemVer calculation (`major|minor|patch|feat|fix|hotfix|rls`) scanning `refs/tags`, `refs/heads`, and `refs/remotes` to skip reserved versions (starting cleanly from `v0.0.0` on repositories with zero tags) and warning when the latest tag is not an ancestor of `HEAD`.
+  - `mygit release start <type> [--step N] [--worktree] [--no-fetch] [--dry-run] [--json]`: creates `release/`, `bugfix/`, or `hotfix/` SemVer branches (optionally in an isolated worktree via `--worktree`) and persists `branch.<name>.mygit-release-{base,type}` metadata while honoring `MYGIT_READ_ONLY=1`.
+  - `mygit release notes [--from TAG] [--to HEAD] [--max-bytes 4096] [--json]`: read-only Conventional Commits grouping (`Breaking Changes`, `Features`, `Fixes`, `Performance`, `Refactor`, `Chores`) excluding merge commits under a strict JSON byte budget.
+  - `mygit release tag [--no-edit] [--notes-file PATH] [--sign] [--dry-run] [--no-fetch] [--json]`: creates annotated (`-a`) or GPG-signed (`-s`) release tags with `--cleanup=verbatim` from the highest strictly lower SemVer tag (or repository root), blocks interactive `GIT_EDITOR` in non-TTY environments without `--no-edit`/`--notes-file` (exit code `6`, argument-list execution without shell `eval`), and never auto-pushes.
+  - Configurable `[release]` section in `config.toml` (`base_branches`, `remote`, `tag_prefix`).
+- **Diagnostics (`REQ-038`):**
+  - Added a read-only `ssh-agent` diagnostic check (`SSH_AUTH_SOCK` + `ssh-add -l` with `5s` timeout) to `mygit doctor` reporting `PASS` with loaded key count or `SKIPPED` without modifying agent state or touching private keys.
+
 ## [2.2.0] - 2026-12-17
 
 ### Added

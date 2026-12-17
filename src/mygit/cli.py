@@ -17,6 +17,7 @@ from mygit.ai_views import (
     collect_status_all,
 )
 from mygit.cli_parser import build_parser
+from mygit.cli_release import handle_release
 from mygit.cli_v22 import (
     handle_agent_init,
     handle_timer,
@@ -471,6 +472,7 @@ _DISPATCH: dict[str, HandlerFn] = {
     "agent-init": handle_agent_init,
     "workspace": handle_workspace,
     "timer": handle_timer,
+    "release": handle_release,
 }
 
 

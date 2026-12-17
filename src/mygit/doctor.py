@@ -1,4 +1,4 @@
-"""Secure config template initialization and environment doctor (REQ-013)."""
+"""Secure config template initialization and environment doctor (REQ-013, REQ-038)."""
 
 from __future__ import annotations
 
@@ -97,6 +97,50 @@ def _check_git() -> dict[str, Any]:
     if res.returncode == 0:
         return {"component": "git", "status": "PASS", "detail": res.stdout.strip()}
     return {"component": "git", "status": "FAIL", "detail": res.stderr.strip()}
+
+
+def _evaluate_ssh_agent_result(
+    completed: subprocess.CompletedProcess[str],
+) -> dict[str, Any]:
+    lines = completed.stdout.strip().splitlines()
+    if completed.returncode == 0 and lines:
+        return {
+            "component": "ssh-agent",
+            "status": "PASS",
+            "detail": f"{len(lines)} key(s) loaded in ssh-agent",
+        }
+    return {
+        "component": "ssh-agent",
+        "status": "SKIPPED",
+        "detail": "No identities loaded or ssh-agent unavailable",
+    }
+
+
+def _check_ssh_agent() -> dict[str, Any]:
+    """Read-only diagnostic check for SSH_AUTH_SOCK and loaded keys (REQ-038)."""
+    sock = os.environ.get("SSH_AUTH_SOCK", "").strip()
+    ssh_add_bin = shutil.which("ssh-add")
+    if not sock or not ssh_add_bin:
+        return {
+            "component": "ssh-agent",
+            "status": "SKIPPED",
+            "detail": "SSH_AUTH_SOCK not set or ssh-add not found",
+        }
+    try:
+        completed = subprocess.run(  # noqa: S603  # nosec B603
+            [ssh_add_bin, "-l"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return {
+            "component": "ssh-agent",
+            "status": "SKIPPED",
+            "detail": "ssh-add -l timed out or could not execute",
+        }
+    return _evaluate_ssh_agent_result(completed)
 
 
 def _evaluate_ssh_output(
@@ -233,6 +277,7 @@ def run_doctor(
     target_cfg = (config_path or default_config_path()).expanduser()
     checks = [
         _check_git(),
+        _check_ssh_agent(),
         *_check_config_section(target_cfg, ssh_probe, client_factory),
     ]
     failed = len([item for item in checks if item["status"] == "FAIL"])

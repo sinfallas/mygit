@@ -212,6 +212,42 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
     },
     {"name": "timer status", "mutates": False, "flags": ["--unit-dir", "--json"]},
     {"name": "timer remove", "mutates": True, "flags": ["--unit-dir", "--json"]},
+    {
+        "name": "release plan",
+        "mutates": False,
+        "flags": ["--step", "--no-fetch", "--json", "--pretty"],
+    },
+    {
+        "name": "release start",
+        "mutates": True,
+        "flags": [
+            "--step",
+            "--worktree",
+            "--no-fetch",
+            "--dry-run",
+            "--json",
+            "--pretty",
+        ],
+    },
+    {
+        "name": "release notes",
+        "mutates": False,
+        "flags": ["--from", "--to", "--max-bytes", "--json", "--pretty"],
+    },
+    {
+        "name": "release tag",
+        "mutates": True,
+        "flags": [
+            "--no-edit",
+            "--notes-file",
+            "--sign",
+            "--dry-run",
+            "--no-fetch",
+            "--max-bytes",
+            "--json",
+            "--pretty",
+        ],
+    },
     {"name": "capabilities", "mutates": False, "flags": ["--json", "--pretty"]},
 )
 

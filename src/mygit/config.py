@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from mygit.config_models import (
     DEFAULT_PROTECTED_BRANCHES,
+    DEFAULT_RELEASE_BASE_BRANCHES,
     DEFAULT_SECRET_GLOBS,
     VALID_PROVIDER_TYPES,
     AppConfig,
@@ -19,6 +20,7 @@ from mygit.config_models import (
     MirrorPipelineConfig,
     NotificationsConfig,
     ProviderConfig,
+    ReleaseConfig,
     SafetyConfig,
     WorktreeConfig,
 )
@@ -235,6 +237,21 @@ def _parse_worktree(raw: Any) -> WorktreeConfig:
     return WorktreeConfig(copy_files=_as_str_tuple(raw.get("copy_files"), ()))
 
 
+def _parse_release(raw: Any) -> ReleaseConfig:
+    if not raw:
+        return ReleaseConfig()
+    if not isinstance(raw, Mapping):
+        raise ConfigError("The [release] section must be a TOML table.")
+    branches = _as_str_tuple(raw.get("base_branches"), DEFAULT_RELEASE_BASE_BRANCHES)
+    remote = str(raw.get("remote", "origin")).strip()
+    tag_prefix = str(raw.get("tag_prefix", "v")).strip()
+    if not all((branches, remote, tag_prefix)):
+        raise ConfigError(
+            "release.base_branches, release.remote, and release.tag_prefix must be non-empty."
+        )
+    return ReleaseConfig(base_branches=branches, remote=remote, tag_prefix=tag_prefix)
+
+
 def _parse_providers(raw: Any) -> dict[str, ProviderConfig]:
     if not isinstance(raw, Mapping):
         raise ConfigError("The [providers] section must be a TOML table.")
@@ -333,6 +350,7 @@ def load_config(path: Path | None = None, *, require_exists: bool = True) -> App
         mirrors=mirrors,
         notifications=_parse_notifications(data.get("notifications", {})),
         worktree=_parse_worktree(data.get("worktree", {})),
+        release=_parse_release(data.get("release", {})),
     )
 
 
@@ -358,6 +376,7 @@ def build_ssh_url(provider: ProviderConfig, repo_slug: str) -> str:
 
 __all__ = [
     "DEFAULT_PROTECTED_BRANCHES",
+    "DEFAULT_RELEASE_BASE_BRANCHES",
     "DEFAULT_SECRET_GLOBS",
     "VALID_PROVIDER_TYPES",
     "AppConfig",
@@ -365,6 +384,7 @@ __all__ = [
     "MirrorPipelineConfig",
     "NotificationsConfig",
     "ProviderConfig",
+    "ReleaseConfig",
     "SafetyConfig",
     "WorktreeConfig",
     "build_ssh_url",

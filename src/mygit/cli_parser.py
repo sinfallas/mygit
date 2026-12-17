@@ -6,6 +6,7 @@ import argparse
 from pathlib import Path
 from typing import Any, NoReturn
 
+from mygit.cli_release import register_release_commands
 from mygit.cli_v22 import register_v22_commands
 from mygit.errors import ConfigError
 from mygit.version import __version__
@@ -269,6 +270,7 @@ def build_parser() -> _MyGitParser:
     _register_remote_and_mirror_commands(subparsers, common)
     _register_meta_and_ai_commands(subparsers, common)
     register_v22_commands(subparsers, common)
+    register_release_commands(subparsers, common)
     return parser
 
 

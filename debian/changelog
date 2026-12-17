@@ -1,3 +1,13 @@
+mygit (2.3.0-1) unstable; urgency=medium
+
+  * Add SemVer release workflow commands: release plan, release start (with
+    optional --worktree), release notes (Conventional Commits with byte cap),
+    and release tag (non-TTY safe, verbatim Markdown, optional GPG signing).
+  * Add [release] configuration section and read-only ssh-agent diagnostic
+    check to mygit doctor.
+
+ -- Jesus Palencia <sinfallas@gmail.com>  Thu, 17 Dec 2026 15:40:00 -0400
+
 mygit (2.2.0-1) unstable; urgency=medium
 
   * Add Forgejo/Codeberg/Gitea, Bitbucket Cloud, local bare backup, and

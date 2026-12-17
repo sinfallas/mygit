@@ -17,6 +17,7 @@ DEFAULT_SECRET_GLOBS: tuple[str, ...] = (
     "id_ed25519",
 )
 DEFAULT_PROTECTED_BRANCHES: tuple[str, ...] = ("main", "master", "production")
+DEFAULT_RELEASE_BASE_BRANCHES: tuple[str, ...] = ("main", "master", "staging")
 
 
 @dataclass(frozen=True)
@@ -85,6 +86,15 @@ class WorktreeConfig:
 
 
 @dataclass(frozen=True)
+class ReleaseConfig:
+    """SemVer release workflow configuration (REQ-036, REQ-037)."""
+
+    base_branches: tuple[str, ...] = DEFAULT_RELEASE_BASE_BRANCHES
+    remote: str = "origin"
+    tag_prefix: str = "v"
+
+
+@dataclass(frozen=True)
 class MirrorPipelineConfig:
     """Directional mirroring rule (source -> targets)."""
 
@@ -117,10 +127,12 @@ class AppConfig:
     mirrors: tuple[MirrorPipelineConfig, ...] = ()
     notifications: NotificationsConfig = field(default_factory=NotificationsConfig)
     worktree: WorktreeConfig = field(default_factory=WorktreeConfig)
+    release: ReleaseConfig = field(default_factory=ReleaseConfig)
 
 
 __all__ = [
     "DEFAULT_PROTECTED_BRANCHES",
+    "DEFAULT_RELEASE_BASE_BRANCHES",
     "DEFAULT_SECRET_GLOBS",
     "VALID_PROVIDER_TYPES",
     "AppConfig",
@@ -128,6 +140,7 @@ __all__ = [
     "MirrorPipelineConfig",
     "NotificationsConfig",
     "ProviderConfig",
+    "ReleaseConfig",
     "SafetyConfig",
     "WorktreeConfig",
 ]
