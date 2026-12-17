@@ -6,7 +6,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from mygit.config import AppConfig, MirrorPipelineConfig, ProviderConfig
+from mygit.config import (
+    AppConfig,
+    MirrorPipelineConfig,
+    ProviderConfig,
+    build_ssh_url,
+)
 from mygit.errors import ConfigError, ExitCode, MyGitError
 from mygit.git_runner import ls_remote_refs
 from mygit.providers import (
@@ -54,16 +59,36 @@ def select_pipelines(
     return [selected]
 
 
+def _build_direct_ssh_repo(config: ProviderConfig, repo_filter: str) -> RepoInfo:
+    clean = repo_filter.strip("/").removesuffix(".git")
+    ns = config.namespace.strip("/")
+    full_path = f"{ns}/{clean}" if ns else clean
+    return RepoInfo(
+        name=clean,
+        full_path=full_path,
+        ssh_url=build_ssh_url(config, clean),
+        private=True,
+    )
+
+
+def _filter_by_repo_name(
+    repos: list[RepoInfo], repo_filter: str | None
+) -> list[RepoInfo]:
+    if not repo_filter:
+        return repos
+    return [repo for repo in repos if repo.name == repo_filter]
+
+
 def discover_source_repos(
     source_client: ProviderClient,
     pipeline: MirrorPipelineConfig,
     repo_filter: str | None,
 ) -> list[RepoInfo]:
-    """List and filter repositories from the source provider."""
+    """List and filter repositories from the source provider (REQ-008, REQ-027)."""
+    if not source_client.supports_api and repo_filter:
+        return [_build_direct_ssh_repo(source_client.config, repo_filter)]
     filtered = filter_repos(source_client.list_repos(), pipeline)
-    if not repo_filter:
-        return filtered
-    return [repo for repo in filtered if repo.name == repo_filter]
+    return _filter_by_repo_name(filtered, repo_filter)
 
 
 def _diff_refs(

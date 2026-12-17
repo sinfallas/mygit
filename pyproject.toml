@@ -1,6 +1,6 @@
 [project]
 name = "mygit-cli"
-version = "2.0.1"
+version = "2.2.0"
 description = "Pure Python stdlib CLI for daily Git automation, multi-remote pushes, GitHub/GitLab mirroring, and token-efficient AI agent workflows"
 readme = "README.md"
 license = { text = "GPL-2.0-only" }

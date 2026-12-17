@@ -208,20 +208,31 @@ def _strip_gitlab_suffix(slug: str) -> str:
     return slug
 
 
+def _normalize_gitlab_slug(source_name: str) -> str:
+    cleaned = _GITLAB_SLUG_BAD_RE.sub("-", source_name)
+    cleaned = _strip_gitlab_suffix(cleaned.strip("-."))
+    cleaned = cleaned.strip("-.")
+    return cleaned if cleaned else "repo"
+
+
+def _normalize_bitbucket_target(source_name: str) -> str:
+    cleaned = _GITLAB_SLUG_BAD_RE.sub("-", source_name.lower()).strip("-.")
+    return cleaned if cleaned else "repo"
+
+
 def normalize_target_slug(
     source_name: str,
     target_type: str,
     rename_map: Mapping[str, str] | None = None,
 ) -> str:
-    """Resolve target repo slug using explicit rename map and GitLab rules (REQ-024)."""
+    """Resolve target repo slug using rename map and target forge rules (REQ-024, REQ-032)."""
     if rename_map and source_name in rename_map:
         return rename_map[source_name]
-    if target_type != "gitlab":
-        return source_name
-    cleaned = _GITLAB_SLUG_BAD_RE.sub("-", source_name)
-    cleaned = _strip_gitlab_suffix(cleaned.strip("-."))
-    cleaned = cleaned.strip("-.")
-    return cleaned if cleaned else "repo"
+    if target_type == "gitlab":
+        return _normalize_gitlab_slug(source_name)
+    if target_type == "bitbucket":
+        return _normalize_bitbucket_target(source_name)
+    return source_name
 
 
 def _matches_any_glob(name: str, patterns: tuple[str, ...]) -> bool:

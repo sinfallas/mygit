@@ -6,7 +6,7 @@ import argparse
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
 
 from mygit.ai_views import (
     DiffSummaryOptions,
@@ -15,6 +15,12 @@ from mygit.ai_views import (
     collect_diff_summary,
     collect_log_compact,
     collect_status_all,
+)
+from mygit.cli_parser import build_parser
+from mygit.cli_v22 import (
+    handle_agent_init,
+    handle_timer,
+    handle_workspace,
 )
 from mygit.config import AppConfig, load_config
 from mygit.context import ContextOptions, collect_capabilities, collect_repo_context
@@ -55,255 +61,9 @@ from mygit.reporting import (
     outcome_from_error,
 )
 from mygit.safety import ensure_writable
-from mygit.version import __version__
+from mygit.worktree_ops import WorktreeSeedOptions, seed_worktree_files
 
 HandlerFn = Callable[[argparse.Namespace, AppConfig, Path], CommandOutcome]
-
-
-class _MyGitParser(argparse.ArgumentParser):
-    """ArgumentParser raising ConfigError (exit code 2) on invalid usage."""
-
-    def error(self, message: str) -> NoReturn:
-        raise ConfigError(message, hint="Run 'mygit --help' to view usage.")
-
-
-def _common_flags_parser() -> argparse.ArgumentParser:
-    common = argparse.ArgumentParser(add_help=False)
-    common.add_argument(
-        "--json",
-        action="store_true",
-        default=argparse.SUPPRESS,
-        help="Emit minified JSON envelope (REQ-015, REQ-019)",
-    )
-    common.add_argument(
-        "--pretty",
-        action="store_true",
-        default=argparse.SUPPRESS,
-        help="Pretty-print JSON output (implies readable indentation)",
-    )
-    common.add_argument(
-        "--config",
-        type=Path,
-        default=argparse.SUPPRESS,
-        help="Alternative path to config.toml",
-    )
-    return common
-
-
-def _add_up_flags(parser: argparse.ArgumentParser, *, default_sign: bool) -> None:
-    parser.add_argument("message", nargs="?", default=None, help="Commit message")
-    if not default_sign:
-        parser.add_argument("--sign", action="store_true", help="GPG-sign commit")
-    parser.add_argument("--tags", action="store_true", help="Push tags as well")
-    parser.add_argument(
-        "--all-remotes", action="store_true", help="Push to all configured remotes"
-    )
-    parser.add_argument(
-        "--all-branches",
-        action="store_true",
-        help="Push all local branches instead of HEAD only",
-    )
-    parser.add_argument(
-        "--staged",
-        action="store_true",
-        help="Commit staged changes only (skip git add -A)",
-    )
-    parser.add_argument("--dry-run", action="store_true", help="Plan without mutating")
-    parser.add_argument(
-        "--allow-risky",
-        action="store_true",
-        help="Bypass [safety] pre-commit risk checks",
-    )
-    parser.add_argument(
-        "--quiet-ok",
-        action="store_true",
-        help="Emit minimal summary on success (full detail on failure)",
-    )
-
-
-def _register_daily_commands(subparsers: Any, common: argparse.ArgumentParser) -> None:
-    for cmd, is_signed in (
-        ("up", False),
-        ("up-all", False),
-        ("sup", True),
-        ("sup-all", True),
-    ):
-        p = subparsers.add_parser(
-            cmd, parents=[common], help=f"Stage, commit & push ({cmd})"
-        )
-        _add_up_flags(p, default_sign=is_signed)
-    for cmd in ("refresh", "refresh-all"):
-        p = subparsers.add_parser(cmd, parents=[common], help=f"Fetch & rebase ({cmd})")
-        p.add_argument("--dry-run", action="store_true", help="Plan without mutating")
-        p.add_argument("--quiet-ok", action="store_true", help="Minimal summary on OK")
-    for cmd in ("unlock", "unlock-all"):
-        p = subparsers.add_parser(
-            cmd, parents=[common], help=f"Remove stale .git/*.lock files ({cmd})"
-        )
-        p.add_argument("--dry-run", action="store_true", help="Plan without mutating")
-    subparsers.add_parser(
-        "reset-soft", parents=[common], help="git reset --soft HEAD~1"
-    )
-    p_hard = subparsers.add_parser(
-        "reset-hard", parents=[common], help="git reset --hard HEAD~1"
-    )
-    p_hard.add_argument("--yes", action="store_true", help="Confirm without prompting")
-    p_cfg = subparsers.add_parser(
-        "config", parents=[common], help="Configure Git user.name and user.email"
-    )
-    p_cfg.add_argument("first_name")
-    p_cfg.add_argument("last_name")
-    p_cfg.add_argument("email")
-    p_cfg.add_argument(
-        "--local", action="store_true", help="Apply to current repo only"
-    )
-    p_scfg = subparsers.add_parser(
-        "sconfig", parents=[common], help="Configure GPG commit signing"
-    )
-    p_scfg.add_argument("signing_key")
-    p_scfg.add_argument(
-        "--local", action="store_true", help="Apply to current repo only"
-    )
-
-
-def _register_worktree_commands(
-    subparsers: Any, common: argparse.ArgumentParser
-) -> None:
-    p_wt = subparsers.add_parser("wt", parents=[common], help="Worktree management")
-    wt_sub = p_wt.add_subparsers(dest="wt_action")
-    p_create = wt_sub.add_parser("create", parents=[common], help="Create worktree")
-    p_create.add_argument("branch")
-    p_create.add_argument("--base", default=None)
-    p_create.add_argument("--path", default="auto")
-    p_clean = wt_sub.add_parser("clean", parents=[common], help="Prune worktrees")
-    p_clean.add_argument("--merged", action="store_true")
-    p_clean.add_argument("--dry-run", action="store_true")
-    wt_sub.add_parser("list", parents=[common], help="List worktrees")
-    p_rm = wt_sub.add_parser("rm", parents=[common], help="Remove worktree")
-    p_rm.add_argument("path", type=Path)
-    p_rm.add_argument("--force", action="store_true")
-    p_add = wt_sub.add_parser(
-        "add", parents=[common], help="Add worktree (legacy alias)"
-    )
-    p_add.add_argument("path", type=Path)
-    p_add.add_argument("branch")
-    p_la = subparsers.add_parser(
-        "wt-add", parents=[common], help="Legacy alias for wt add"
-    )
-    p_la.add_argument("path", type=Path)
-    p_la.add_argument("branch")
-    subparsers.add_parser("wt-list", parents=[common], help="Legacy alias for wt list")
-    p_lr = subparsers.add_parser(
-        "wt-rm", parents=[common], help="Legacy alias for wt rm"
-    )
-    p_lr.add_argument("path", type=Path)
-    p_lr.add_argument("--force", action="store_true")
-
-
-def _register_remote_and_mirror_commands(
-    subparsers: Any, common: argparse.ArgumentParser
-) -> None:
-    p_push = subparsers.add_parser("push", parents=[common], help="Multi-remote push")
-    p_push.add_argument("--all-remotes", action="store_true")
-    p_push.add_argument("--remotes", default="")
-    p_push.add_argument("--all-branches", action="store_true")
-    p_push.add_argument("--tags", action="store_true")
-    p_push.add_argument("--dry-run", action="store_true")
-    p_push.add_argument("--retry-failed", action="store_true")
-    p_push.add_argument("--quiet-ok", action="store_true")
-
-    p_rem = subparsers.add_parser("remotes", parents=[common], help="Remote management")
-    rem_sub = p_rem.add_subparsers(dest="remotes_action")
-    p_rsync = rem_sub.add_parser("sync", parents=[common], help="Align SSH remotes")
-    p_rsync.add_argument("--providers", default="")
-    p_rsync.add_argument("--repo-name", default=None)
-    p_rsync.add_argument("--dry-run", action="store_true")
-    p_rsync.add_argument("--force", action="store_true")
-
-    p_mir = subparsers.add_parser("mirror", parents=[common], help="Mirroring engine")
-    mir_sub = p_mir.add_subparsers(dest="mirror_action")
-    p_mstat = mir_sub.add_parser(
-        "status", parents=[common], help="Read-only drift audit"
-    )
-    p_mstat.add_argument("pipeline", nargs="?", default=None)
-    p_mstat.add_argument("--repo", default=None)
-    p_msync = mir_sub.add_parser("sync", parents=[common], help="Sync mirror pipelines")
-    p_msync.add_argument("pipeline", nargs="?", default=None)
-    p_msync.add_argument("--repo", default=None)
-    p_msync.add_argument("--dry-run", action="store_true")
-    p_msync.add_argument("--force", action="store_true")
-    p_msync.add_argument("--prune", action="store_true")
-    p_msync.add_argument("--allow-protected", action="store_true")
-    p_msync.add_argument("--workers", type=int, default=None)
-    p_msync.add_argument("--cache-dir", type=Path, default=None)
-    p_msync.add_argument("--quiet-ok", action="store_true")
-
-
-def _register_meta_and_ai_commands(
-    subparsers: Any, common: argparse.ArgumentParser
-) -> None:
-    p_init = subparsers.add_parser(
-        "init", parents=[common], help="Generate secure config.toml (0600)"
-    )
-    p_init.add_argument("--force", action="store_true")
-    subparsers.add_parser("doctor", parents=[common], help="Check git, SSH, and APIs")
-    p_ctx = subparsers.add_parser(
-        "context", parents=[common], help="Compact repository snapshot for AI agents"
-    )
-    p_ctx.add_argument("--recent", type=int, default=0, help="Include N recent commits")
-    p_ctx.add_argument(
-        "--with-diff-stat", action="store_true", help="Include tracked diff totals"
-    )
-    p_diff = subparsers.add_parser(
-        "diff-summary",
-        parents=[common],
-        help="Token-efficient diff summary excluding lockfiles/binaries",
-    )
-    p_diff.add_argument("--base", default=None, help="Base ref to diff against")
-    p_diff.add_argument("--staged", action="store_true", help="Inspect staged diff")
-    p_diff.add_argument("--max-bytes", type=int, default=4096)
-    p_diff.add_argument("--include-lockfiles", action="store_true")
-    p_log = subparsers.add_parser(
-        "log-compact",
-        parents=[common],
-        help="Compact single-line commit log with strict byte cap",
-    )
-    p_log.add_argument("-n", "--limit", type=int, default=10)
-    p_log.add_argument("--since", default=None, help="Base ref (since..HEAD)")
-    p_log.add_argument("--max-bytes", type=int, default=2048)
-    p_sall = subparsers.add_parser(
-        "status-all",
-        parents=[common],
-        help="Read-only compact status across subdirectories",
-    )
-    p_sall.add_argument("--only-dirty", action="store_true")
-    p_sall.add_argument("--max-bytes", type=int, default=4096)
-    subparsers.add_parser(
-        "capabilities", parents=[common], help="Machine-readable CLI capabilities"
-    )
-
-
-def build_parser() -> _MyGitParser:
-    """Build the root argument parser for mygit v2."""
-    common = _common_flags_parser()
-    parser = _MyGitParser(
-        prog="mygit",
-        description="Pure Python stdlib CLI for Git automation, multi-remote pushes, mirroring, and AI agents.",
-    )
-    parser.add_argument("--version", action="version", version=f"mygit {__version__}")
-    parser.add_argument(
-        "--json", action="store_true", default=False, help="Minified JSON"
-    )
-    parser.add_argument(
-        "--pretty", action="store_true", default=False, help="Pretty JSON"
-    )
-    parser.add_argument("--config", type=Path, default=None, help="Path to config.toml")
-    subparsers = parser.add_subparsers(dest="command")
-    _register_daily_commands(subparsers, common)
-    _register_worktree_commands(subparsers, common)
-    _register_remote_and_mirror_commands(subparsers, common)
-    _register_meta_and_ai_commands(subparsers, common)
-    return parser
 
 
 def _split_csv(value: str) -> tuple[str, ...]:
@@ -349,6 +109,11 @@ def _handle_up(
     return outcome
 
 
+def _resolve_batch_workers(args: argparse.Namespace, config: AppConfig) -> int:
+    raw = getattr(args, "workers", None)
+    return int(raw) if raw is not None else config.defaults.workers
+
+
 def _handle_refresh_unlock(
     args: argparse.Namespace, config: AppConfig, cwd: Path
 ) -> CommandOutcome:
@@ -364,7 +129,12 @@ def _handle_refresh_unlock(
             return run_refresh_single(repo, dry_run=dry_run, timeout_sec=timeout)
         return run_unlock_single(repo, dry_run=dry_run)
 
-    data = run_batch_subdirs(cwd, _op) if cmd.endswith("-all") else _op(cwd)
+    workers = _resolve_batch_workers(args, config) if is_refresh else 1
+    data = (
+        run_batch_subdirs(cwd, _op, workers=workers)
+        if cmd.endswith("-all")
+        else _op(cwd)
+    )
     code = ExitCode(int(data.get("exit_code", 0)))
     outcome = CommandOutcome(
         command=cmd, exit_code=code, data=data, human_lines=[f"{cmd}: {code.name}"]
@@ -445,6 +215,14 @@ def _wt_create_cmd(
 ) -> CommandOutcome:
     ensure_writable(config.safety, "wt create")
     data = wt_create(cwd, args.branch, base=args.base, path=args.path)
+    seed_files = (*config.worktree.copy_files, *tuple(args.copy_file))
+    if seed_files:
+        opts = WorktreeSeedOptions(
+            copy_files=seed_files, allow_risky=bool(args.allow_risky)
+        )
+        data["seeded"] = seed_worktree_files(
+            cwd, Path(data["path"]), config.safety, opts
+        )
     return CommandOutcome(
         command="wt create", data=data, human_lines=[f"Worktree: {data['path']}"]
     )
@@ -648,11 +426,12 @@ def _handle_ai_views(
 def _handle_status_all(
     args: argparse.Namespace, config: AppConfig, cwd: Path
 ) -> CommandOutcome:
-    _ = config
     data = collect_status_all(
         cwd,
         StatusAllOptions(
-            only_dirty=bool(args.only_dirty), max_bytes=int(args.max_bytes)
+            only_dirty=bool(args.only_dirty),
+            max_bytes=int(args.max_bytes),
+            workers=_resolve_batch_workers(args, config),
         ),
     )
     line = (
@@ -689,6 +468,9 @@ _DISPATCH: dict[str, HandlerFn] = {
     "diff-summary": _handle_ai_views,
     "log-compact": _handle_ai_views,
     "status-all": _handle_status_all,
+    "agent-init": handle_agent_init,
+    "workspace": handle_workspace,
+    "timer": handle_timer,
 }
 
 
@@ -724,3 +506,6 @@ def run_cli(argv: Sequence[str] | None = None, *, cwd: Path | None = None) -> in
 def main() -> None:
     """Console script entry point declared in pyproject.toml (REQ-014)."""
     raise SystemExit(run_cli())
+
+
+__all__ = ["build_parser", "main", "run_cli"]

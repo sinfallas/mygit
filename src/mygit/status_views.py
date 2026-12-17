@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -13,10 +14,11 @@ from mygit.git_runner import GitRunOptions, is_git_repo, run_git
 
 @dataclass(frozen=True)
 class StatusAllOptions:
-    """Options for multi-repository read-only status summary (REQ-025)."""
+    """Options for multi-repository read-only status summary (REQ-025, REQ-026)."""
 
     only_dirty: bool = False
     max_bytes: int = 4096
+    workers: int = 4
 
 
 def _parse_bracket_value(header: str, prefix: str) -> int:
@@ -61,16 +63,20 @@ def _summarize_single_repo_status(repo: Path) -> dict[str, Any]:
     }
 
 
-def _scan_subdir_repos(parent: Path) -> tuple[list[dict[str, Any]], int]:
-    rows: list[dict[str, Any]] = []
-    skipped = 0
+def _summarize_repos(git_repos: list[Path], workers: int) -> list[dict[str, Any]]:
+    if workers > 1 and len(git_repos) > 1:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            return list(pool.map(_summarize_single_repo_status, git_repos))
+    return [_summarize_single_repo_status(child) for child in git_repos]
+
+
+def _scan_subdir_repos(
+    parent: Path, workers: int = 1
+) -> tuple[list[dict[str, Any]], int]:
     subdirs = sorted(p for p in parent.iterdir() if p.is_dir())
-    for child in subdirs:
-        if not is_git_repo(child):
-            skipped += 1
-            continue
-        rows.append(_summarize_single_repo_status(child))
-    return rows, skipped
+    git_repos = [child for child in subdirs if is_git_repo(child)]
+    skipped = len(subdirs) - len(git_repos)
+    return _summarize_repos(git_repos, workers), skipped
 
 
 def _json_len(payload: dict[str, Any]) -> int:
@@ -102,12 +108,12 @@ def _filter_dirty_rows(
 
 
 def collect_status_all(parent: Path, options: StatusAllOptions) -> dict[str, Any]:
-    """Scan immediate subdirectories read-only into a byte-capped summary (REQ-025)."""
+    """Scan immediate subdirectories read-only into a byte-capped summary (REQ-025, REQ-026)."""
     if not parent.is_dir():
         raise ConfigError(f"Directory does not exist: {parent}")
-    if options.max_bytes < 128:
-        raise ConfigError("max_bytes must be >= 128.")
-    all_rows, skipped_non_git = _scan_subdir_repos(parent)
+    if options.max_bytes < 128 or options.workers < 1:
+        raise ConfigError("max_bytes must be >= 128 and workers must be >= 1.")
+    all_rows, skipped_non_git = _scan_subdir_repos(parent, workers=options.workers)
     selected, dirty_total = _filter_dirty_rows(all_rows, only_dirty=options.only_dirty)
     template: dict[str, Any] = {
         "parent": str(parent.resolve()),

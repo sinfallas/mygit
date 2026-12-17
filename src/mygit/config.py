@@ -6,101 +6,26 @@ import os
 import stat
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from mygit.config_models import (
+    DEFAULT_PROTECTED_BRANCHES,
+    DEFAULT_SECRET_GLOBS,
+    VALID_PROVIDER_TYPES,
+    AppConfig,
+    DefaultsConfig,
+    MirrorPipelineConfig,
+    NotificationsConfig,
+    ProviderConfig,
+    SafetyConfig,
+    WorktreeConfig,
+)
 from mygit.errors import ConfigError
 from mygit.tokens import resolve_provider_token
 
-VALID_PROVIDER_TYPES = frozenset({"github", "gitlab", "generic-ssh"})
-DEFAULT_SECRET_GLOBS: tuple[str, ...] = (
-    ".env",
-    ".env.*",
-    "*.pem",
-    "*.key",
-    "id_rsa",
-    "id_ed25519",
-)
-DEFAULT_PROTECTED_BRANCHES: tuple[str, ...] = ("main", "master", "production")
 _TRUTHY_ENV = frozenset({"1", "true", "yes", "on"})
-
-
-@dataclass(frozen=True)
-class DefaultsConfig:
-    """Global default settings."""
-
-    cache_dir: Path | None = None
-    workers: int = 4
-    git_timeout_sec: int = 300
-    http_timeout_sec: int = 30
-
-    def resolved_cache_dir(self) -> Path | None:
-        """Return expanded optional persistent cache directory."""
-        return self.cache_dir.expanduser() if self.cache_dir is not None else None
-
-
-@dataclass(frozen=True)
-class SafetyConfig:
-    """Pre-commit and execution safety guardrail policy (REQ-017)."""
-
-    read_only: bool = False
-    protected_branches: tuple[str, ...] = DEFAULT_PROTECTED_BRANCHES
-    max_file_size_mb: int = 10
-    block_secret_files: bool = True
-    secret_path_globs: tuple[str, ...] = DEFAULT_SECRET_GLOBS
-
-
-@dataclass(frozen=True)
-class ProviderConfig:
-    """Git forge or SSH provider profile (cloud or self-hosted)."""
-
-    name: str
-    provider_type: str
-    git_host: str
-    namespace: str
-    base_url: str = ""
-    token_env: str = ""
-    token_file: Path | None = None
-    token_cmd: tuple[str, ...] = ()
-    ssh_port: int = 22
-    verify_tls: bool = True
-    allow_insecure_http: bool = False
-    ssh_user: str = "git"
-
-
-@dataclass(frozen=True)
-class MirrorPipelineConfig:
-    """Directional mirroring rule (source -> targets)."""
-
-    name: str
-    source: str
-    targets: tuple[str, ...]
-    include_private: bool = True
-    include_forks: bool = False
-    include_archived: bool = False
-    include: tuple[str, ...] = ()
-    exclude: tuple[str, ...] = ()
-    create_missing: bool = True
-    prune: bool = False
-    force_push: bool = False
-    rename: tuple[tuple[str, str], ...] = ()
-
-    def rename_map(self) -> dict[str, str]:
-        """Return explicit source -> target repository rename mapping."""
-        return dict(self.rename)
-
-
-@dataclass(frozen=True)
-class AppConfig:
-    """Validated root configuration for mygit."""
-
-    config_path: Path
-    defaults: DefaultsConfig = field(default_factory=DefaultsConfig)
-    safety: SafetyConfig = field(default_factory=SafetyConfig)
-    providers: dict[str, ProviderConfig] = field(default_factory=dict)
-    mirrors: tuple[MirrorPipelineConfig, ...] = ()
 
 
 def default_config_path() -> Path:
@@ -227,8 +152,23 @@ def _parse_token_sources(
     return token_env, token_file, token_cmd
 
 
+def _parse_local_provider(name: str, raw: Mapping[str, Any]) -> ProviderConfig:
+    raw_path = str(raw.get("path", "")).strip()
+    if not raw_path:
+        raise ConfigError(f"Local provider '{name}': 'path' directory is required.")
+    return ProviderConfig(
+        name=name,
+        provider_type="local",
+        git_host="local",
+        namespace=str(raw.get("namespace", "")).strip(),
+        local_path=Path(raw_path).expanduser(),
+    )
+
+
 def _parse_provider(name: str, raw: Mapping[str, Any]) -> ProviderConfig:
     ptype = str(raw.get("type", "")).strip()
+    if ptype == "local":
+        return _parse_local_provider(name, raw)
     git_host = str(raw.get("git_host", "")).strip()
     raw_ns = raw.get("namespace") if raw.get("namespace") else raw.get("username", "")
     namespace = str(raw_ns).strip()
@@ -251,7 +191,48 @@ def _parse_provider(name: str, raw: Mapping[str, Any]) -> ProviderConfig:
         verify_tls=bool(raw.get("verify_tls", True)),
         allow_insecure_http=allow_http,
         ssh_user=ssh_user if ssh_user else "git",
+        auth_username=str(raw.get("auth_username", "")).strip(),
     )
+
+
+def _extract_notification_urls(
+    raw: Mapping[str, Any], allow_http: bool
+) -> dict[str, str]:
+    urls: dict[str, str] = {}
+    for key in ("heartbeat_url", "failure_url", "webhook_url", "ntfy_url"):
+        val = str(raw.get(key, "")).strip()
+        _validate_base_url(f"notifications.{key}", val, allow_http)
+        urls[key] = val
+    return urls
+
+
+def _parse_notifications(raw: Any) -> NotificationsConfig:
+    if not raw:
+        return NotificationsConfig()
+    if not isinstance(raw, Mapping):
+        raise ConfigError("The [notifications] section must be a TOML table.")
+    timeout_sec = int(raw.get("timeout_sec", 10))
+    if timeout_sec < 1:
+        raise ConfigError("notifications.timeout_sec must be >= 1.")
+    allow_http = bool(raw.get("allow_insecure_http", False))
+    urls = _extract_notification_urls(raw, allow_http)
+    return NotificationsConfig(
+        heartbeat_url=urls["heartbeat_url"],
+        failure_url=urls["failure_url"],
+        webhook_url=urls["webhook_url"],
+        ntfy_url=urls["ntfy_url"],
+        on_failure_only=bool(raw.get("on_failure_only", False)),
+        timeout_sec=timeout_sec,
+        allow_insecure_http=allow_http,
+    )
+
+
+def _parse_worktree(raw: Any) -> WorktreeConfig:
+    if not raw:
+        return WorktreeConfig()
+    if not isinstance(raw, Mapping):
+        raise ConfigError("The [worktree] section must be a TOML table.")
+    return WorktreeConfig(copy_files=_as_str_tuple(raw.get("copy_files"), ()))
 
 
 def _parse_providers(raw: Any) -> dict[str, ProviderConfig]:
@@ -350,6 +331,8 @@ def load_config(path: Path | None = None, *, require_exists: bool = True) -> App
         safety=_parse_safety(data.get("safety", {})),
         providers=providers,
         mirrors=mirrors,
+        notifications=_parse_notifications(data.get("notifications", {})),
+        worktree=_parse_worktree(data.get("worktree", {})),
     )
 
 
@@ -359,8 +342,10 @@ def resolve_token(provider: ProviderConfig) -> str:
 
 
 def build_ssh_url(provider: ProviderConfig, repo_slug: str) -> str:
-    """Build SSH repository URL for a provider (REQ-002, REQ-007)."""
+    """Build SSH or local bare repository URL for a provider (REQ-002, REQ-007, REQ-028)."""
     clean_slug = repo_slug.strip("/").removesuffix(".git")
+    if provider.provider_type == "local" and provider.local_path is not None:
+        return str(provider.local_path.expanduser() / f"{clean_slug}.git")
     namespace = provider.namespace.strip("/")
     full_path = f"{namespace}/{clean_slug}" if "/" not in clean_slug else clean_slug
     if provider.ssh_port != 22:
@@ -369,3 +354,22 @@ def build_ssh_url(provider: ProviderConfig, repo_slug: str) -> str:
             f"/{full_path}.git"
         )
     return f"{provider.ssh_user}@{provider.git_host}:{full_path}.git"
+
+
+__all__ = [
+    "DEFAULT_PROTECTED_BRANCHES",
+    "DEFAULT_SECRET_GLOBS",
+    "VALID_PROVIDER_TYPES",
+    "AppConfig",
+    "DefaultsConfig",
+    "MirrorPipelineConfig",
+    "NotificationsConfig",
+    "ProviderConfig",
+    "SafetyConfig",
+    "WorktreeConfig",
+    "build_ssh_url",
+    "check_config_permissions",
+    "default_config_path",
+    "load_config",
+    "resolve_token",
+]

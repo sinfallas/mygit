@@ -119,6 +119,12 @@ def _evaluate_ssh_output(
 
 def probe_ssh(provider: ProviderConfig, timeout_sec: int = 10) -> dict[str, Any]:
     """Check SSH connectivity in non-interactive BatchMode=yes."""
+    if provider.provider_type == "local":
+        return {
+            "component": f"ssh:{provider.name}",
+            "status": "SKIPPED",
+            "detail": "local bare provider uses filesystem path",
+        }
     ssh_bin = shutil.which("ssh")
     if not ssh_bin:
         return {

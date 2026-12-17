@@ -182,8 +182,36 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
     {
         "name": "status-all",
         "mutates": False,
-        "flags": ["--only-dirty", "--max-bytes", "--json", "--pretty"],
+        "flags": ["--only-dirty", "--max-bytes", "--workers", "--json", "--pretty"],
     },
+    {
+        "name": "agent-init",
+        "mutates": True,
+        "flags": ["--format", "--write", "--check", "--json", "--pretty"],
+    },
+    {
+        "name": "workspace clone",
+        "mutates": True,
+        "flags": [
+            "--dir",
+            "--include",
+            "--exclude",
+            "--include-forks",
+            "--include-archived",
+            "--workers",
+            "--dry-run",
+            "--quiet-ok",
+            "--json",
+            "--pretty",
+        ],
+    },
+    {
+        "name": "timer install",
+        "mutates": True,
+        "flags": ["--on-calendar", "--pipeline", "--unit-dir", "--dry-run", "--json"],
+    },
+    {"name": "timer status", "mutates": False, "flags": ["--unit-dir", "--json"]},
+    {"name": "timer remove", "mutates": True, "flags": ["--unit-dir", "--json"]},
     {"name": "capabilities", "mutates": False, "flags": ["--json", "--pretty"]},
 )
 

@@ -31,6 +31,7 @@ from mygit.mirror_audit import (
     mirror_status,
     select_pipelines,
 )
+from mygit.notifications import dispatch_mirror_notifications
 from mygit.providers import (
     ProviderClient,
     RepoInfo,
@@ -410,11 +411,17 @@ def mirror_sync(
             refs_fetcher=refs_fetcher,
         )
         all_items.extend(_sync_pipeline(ctx))
-    return {
+    report: dict[str, Any] = {
         "results": all_items,
         "summary": _tally_results(all_items),
         "exit_code": int(_resolve_sync_exit_code(all_items)),
     }
+    notifs = dispatch_mirror_notifications(
+        config.notifications, report, dry_run=options.dry_run
+    )
+    if notifs:
+        report["notifications"] = notifs
+    return report
 
 
 __all__ = [

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,7 @@ from mygit.git_runner import (
 )
 from mygit.remotes import PushOptions, push_repository
 from mygit.safety import enforce_pre_commit_safety, ensure_confirmed
+from mygit.worktree_ops import enrich_worktree_entry
 
 
 @dataclass(frozen=True)
@@ -170,17 +172,45 @@ def _run_batch_child(
         return row, True
 
 
-def run_batch_subdirs(
-    parent: Path, handler: Callable[[Path], dict[str, Any]]
-) -> dict[str, Any]:
-    """Iterate Git subdirectories isolating per-repo failures (REQ-004)."""
+def _exec_batch_children(
+    subdirs: list[Path],
+    handler: Callable[[Path], dict[str, Any]],
+    workers: int,
+) -> list[tuple[dict[str, Any], bool]]:
+    if workers > 1 and len(subdirs) > 1:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            return list(
+                pool.map(lambda child: _run_batch_child(child, handler), subdirs)
+            )
+    return [_run_batch_child(child, handler) for child in subdirs]
+
+
+def _list_child_dirs(parent: Path) -> list[Path]:
+    return sorted(p for p in parent.iterdir() if p.is_dir())
+
+
+def _tally_batch_pairs(
+    pairs: list[tuple[dict[str, Any], bool]],
+) -> tuple[list[dict[str, Any]], int]:
     entries: list[dict[str, Any]] = []
     failed = 0
-    subdirs = sorted(p for p in parent.iterdir() if p.is_dir())
-    for child in subdirs:
-        row, did_fail = _run_batch_child(child, handler)
+    for row, did_fail in pairs:
         entries.append(row)
         failed += int(did_fail)
+    return entries, failed
+
+
+def run_batch_subdirs(
+    parent: Path,
+    handler: Callable[[Path], dict[str, Any]],
+    *,
+    workers: int = 1,
+) -> dict[str, Any]:
+    """Iterate Git subdirectories isolating per-repo failures (REQ-004, REQ-026)."""
+    if workers < 1:
+        raise ConfigError("workers must be >= 1.")
+    pairs = _exec_batch_children(_list_child_dirs(parent), handler, workers)
+    entries, failed = _tally_batch_pairs(pairs)
     code = ExitCode.PARTIAL_FAILURE if failed else ExitCode.OK
     return {
         "parent": str(parent.resolve()),
@@ -224,12 +254,15 @@ def _parse_worktree_block(block: str, index: int) -> dict[str, Any]:
 
 
 def wt_list(repo: Path) -> list[dict[str, Any]]:
-    """List linked worktrees with structured metadata (REQ-005)."""
+    """List linked worktrees with enriched dirty/ahead/behind metadata (REQ-005, REQ-029)."""
     if not is_git_repo(repo):
         raise ConfigError(f"Directory is not a valid Git repository: {repo}")
     res = run_git_checked(["worktree", "list", "--porcelain"], GitRunOptions(cwd=repo))
     blocks = [b for b in res.stdout.strip().split("\n\n") if b.strip()]
-    return [_parse_worktree_block(block, idx) for idx, block in enumerate(blocks)]
+    return [
+        enrich_worktree_entry(_parse_worktree_block(block, idx))
+        for idx, block in enumerate(blocks)
+    ]
 
 
 def wt_add(repo: Path, target_path: Path, branch: str) -> dict[str, Any]:

@@ -1,6 +1,6 @@
 # mygit v2
 
-A zero-dependency **Python 3.11+ stdlib** CLI for daily Git workflows, multi-remote pushes, direction-agnostic GitHub/GitLab repository mirroring (cloud and self-hosted), and token-efficient AI coding agent automation.
+A zero-dependency **Python 3.11+ stdlib** CLI for daily Git workflows, multi-remote pushes, direction-agnostic multi-forge mirroring (GitHub, GitLab, Forgejo/Codeberg/Gitea, Bitbucket Cloud, generic SSH, and local bare backups), parallel workspaces, and token-efficient AI coding agent automation.
 
 ## Requirements
 - `python3 >= 3.11`
@@ -52,7 +52,7 @@ pip install --no-build-isolation .
 # Or invoke as a Python module:
 PYTHONPATH=src python3 -m mygit --help
 # Or install directly from a GitHub release tag:
-pipx install git+https://github.com/sinfallas/mygit.git@v2.0.1
+pipx install git+https://github.com/sinfallas/mygit.git@v2.2.0
 ```
 
 ## Quick Start
@@ -79,7 +79,7 @@ pipx install git+https://github.com/sinfallas/mygit.git@v2.0.1
 
 ## Declarative Configuration (`~/.config/mygit/config.toml`)
 
-`[[mirrors]]` pipelines are **direction-agnostic**: mirror from GitHub to GitLab, from self-hosted GitLab to GitLab.com + GitHub, or any combination defined under `[providers.<name>]`.
+`[[mirrors]]` pipelines are **direction-agnostic**: mirror between GitHub, GitLab (cloud or self-hosted), Forgejo/Codeberg/Gitea, Bitbucket Cloud, `generic-ssh` (with `--repo <name>`), or local cold-backup bare directories (`type = "local"`).
 
 ```toml
 [defaults]
@@ -95,6 +95,18 @@ protected_branches = ["main", "master", "production"]
 max_file_size_mb = 10
 block_secret_files = true
 secret_path_globs = [".env", ".env.*", "*.pem", "*.key", "id_rsa", "id_ed25519"]
+
+[worktree]
+# Optional opt-in relative files copied into newly created worktrees (secret globs blocked unless --allow-risky)
+# copy_files = ["env.example"]
+
+[notifications]
+# Optional bounded post-mirror notifications (HTTPS required unless allow_insecure_http = true)
+# heartbeat_url = "https://hc-ping.com/your-uuid"
+# failure_url = "https://hc-ping.com/your-uuid/fail"
+# webhook_url = "https://hooks.example.org/mygit"
+# ntfy_url = "https://ntfy.sh/mygit-sync"
+# on_failure_only = false
 
 [providers.gitlab_home]
 type = "gitlab"
@@ -113,6 +125,24 @@ token_env = "MYGIT_GITHUB_TOKEN"
 # Optional fallbacks (precedence: token_env -> token_file -> token_cmd)
 # token_file = "~/.config/mygit/github.token"  # must be chmod 0600
 # token_cmd = ["pass", "show", "tokens/github"]
+
+# Additional provider types: forgejo (Codeberg/Gitea), bitbucket, generic-ssh, local
+# [providers.codeberg]
+# type = "forgejo"
+# git_host = "codeberg.org"
+# namespace = "sinfallas"
+# token_env = "MYGIT_CODEBERG_TOKEN"
+#
+# [providers.bitbucket]
+# type = "bitbucket"
+# git_host = "bitbucket.org"
+# namespace = "my-workspace"
+# auth_username = "sinfallas"  # omit to use Bearer token
+# token_env = "MYGIT_BITBUCKET_TOKEN"
+#
+# [providers.nas_backup]
+# type = "local"
+# path = "/mnt/backups/git-mirrors"
 
 [[mirrors]]
 name = "selfhosted-to-github"
@@ -135,7 +165,7 @@ force_push = false
 | :--- | :--- |
 | `mygit up [msg]` / `up-all [msg]` | Runs `[safety]` checks, commits only when dirty, and pushes `HEAD` by default (`--staged`, `--sign`, `--tags`, `--all-remotes`, `--all-branches`, `--dry-run`, `--allow-risky`, `--quiet-ok`). |
 | `mygit sup [msg]` / `sup-all [msg]` | GPG-signed (`-S`) alias of `up` / `up-all`. |
-| `mygit refresh` / `refresh-all` | Runs `git fetch --all --tags --prune` and `git pull --rebase --autostash` (`--dry-run`, `--quiet-ok`). |
+| `mygit refresh` / `refresh-all [--workers N]` | Runs `git fetch --all --tags --prune` and `git pull --rebase --autostash` (parallel `--workers` on `refresh-all`, `--dry-run`, `--quiet-ok`). |
 | `mygit unlock` / `unlock-all` | Deletes stale `*.lock` files strictly inside `.git/` (never touches working-tree lockfiles). |
 | `mygit reset-soft` / `reset-hard --yes` | Resets `HEAD~1` (`reset-hard` requires confirmation or `--yes`). |
 | `mygit config First Last email` | Configures Git `user.name` and `user.email` (`--local` optional). |
@@ -144,9 +174,9 @@ force_push = false
 ### Parallel Worktrees
 | Command | Description |
 | :--- | :--- |
-| `mygit wt create <branch> [--base main] [--path auto]` | Creates branch if missing and attaches a worktree, returning its absolute path. |
+| `mygit wt create <branch> [--base main] [--path auto] [--copy-file PATH] [--allow-risky]` | Creates branch if missing, attaches a worktree, and optionally copies allowed relative files (`[worktree] copy_files` or `--copy-file`, blocking secret globs unless `--allow-risky`). |
 | `mygit wt clean [--merged] [--dry-run]` | Prunes orphaned/merged secondary worktrees while skipping dirty ones (`DIRTY_SKIPPED`). |
-| `mygit wt list` / `wt-list`, `wt add` / `wt-add`, `wt rm` / `wt-rm` | Lists, adds, and removes worktrees (v1.4-compatible aliases). |
+| `mygit wt list` / `wt-list`, `wt add` / `wt-add`, `wt rm` / `wt-rm` | Lists worktrees with enriched `dirty`/`ahead`/`behind`/`counts` metadata (`--json`), and adds/removes worktrees (v1.4-compatible aliases). |
 
 ### Multi-Remote & Mirroring
 | Command | Description |
@@ -154,7 +184,9 @@ force_push = false
 | `mygit push [--all-remotes \| --remotes a,b] [--all-branches] [--tags] [--retry-failed] [--quiet-ok]` | Pushes the current branch (`HEAD`, setting upstream with `-u` if absent) by default unless `--all-branches` is passed, persisting failed remotes for selective retries. |
 | `mygit remotes sync [--providers a,b] [--dry-run] [--force]` | Aligns local SSH remotes with `config.toml` without overwriting conflicts unless `--force` is passed. |
 | `mygit mirror status [pipeline] [--repo X]` | Read-only drift audit (`IN_SYNC`, `OUT_OF_DATE`, `MISSING_IN_TARGET`, `EMPTY_SOURCE`) honoring `rename` and GitLab slug normalization. |
-| `mygit mirror sync [pipeline] [--repo X] [--dry-run] [--force] [--prune] [--cache-dir PATH] [--quiet-ok]` | Uses isolated per-run bare directories by default (safe for parallel runs), pushes fast-forward safe `refs/heads/*` + `refs/tags/*` (reporting `DIVERGED` unless `--force` / `force_push = true` with protected-branch guards), retries transient HTTP `429`/`5xx`, and creates missing targets preserving visibility. |
+| `mygit mirror sync [pipeline] [--repo X] [--dry-run] [--force] [--prune] [--cache-dir PATH] [--quiet-ok]` | Uses isolated per-run bare directories by default (safe for parallel runs), pushes fast-forward safe `refs/heads/*` + `refs/tags/*` (reporting `DIVERGED` unless `--force` / `force_push = true` with protected-branch guards), supports `generic-ssh --repo X` and `type = "local"` cold backups, retries transient HTTP `429`/`5xx`, creates missing targets preserving visibility, and dispatches optional `[notifications]`. |
+| `mygit workspace clone <provider> [--dir PATH] [--include GLOB] [--exclude GLOB] [--workers N] [--dry-run] [--quiet-ok]` | Bulk-clones missing repositories from any API provider in parallel, skipping existing folders (`SKIPPED_EXISTS`). |
+| `mygit timer install\|status\|remove [--on-calendar hourly] [--pipeline NAME]` | Manages non-root Linux `systemd --user` timers for scheduled `mirror sync` without a resident daemon. |
 
 ### Token-Efficient AI Agent Features
 | Command / Flag | Description |
@@ -164,7 +196,8 @@ force_push = false
 | `mygit context [--recent N] [--with-diff-stat] --json` | Single-call compact snapshot (`<= 4 KB`) replacing 5–6 separate `git` commands. |
 | `mygit diff-summary [--base REF] [--staged] [--max-bytes 4096] --json` | File `+ins/-del` counts + hunk headers (`@@ ... @@`) for tracked diffs plus untracked files (when not `--staged`/`--base`), excluding lockfiles and binaries under a strict byte cap. |
 | `mygit log-compact [-n 10] [--since REF] [--max-bytes 2048] --json` | Single-line `sha7\|YYYY-MM-DD\|author\|subject` log under a strict byte cap. |
-| `mygit status-all [--only-dirty] [--max-bytes 4096] --json` | Read-only multi-repository status summary across immediate subdirectories (`repo`, `branch`, `dirty`, `ahead`, `behind`, `counts`) under a strict byte cap. |
+| `mygit status-all [--only-dirty] [--workers N] [--max-bytes 4096] --json` | Read-only parallel multi-repository status summary across immediate subdirectories (`repo`, `branch`, `dirty`, `ahead`, `behind`, `counts`) under a strict byte cap. |
+| `mygit agent-init [--format agents-md\|claude\|cursor] [--write PATH] [--check] --json` | Emits, checks, or idempotently writes a compact (`<= 2 KB`) AI agent instruction snippet. |
 | `mygit capabilities --json` | Machine-readable discovery of commands, flags, exit codes, and active `[safety]` policy. |
 | Guardrails & Non-TTY Fail-Fast | Automatically injects `GIT_TERMINAL_PROMPT=0` and SSH `BatchMode=yes` when non-interactive; `MYGIT_READ_ONLY=1` blocks all mutations with exit code `6`. |
 

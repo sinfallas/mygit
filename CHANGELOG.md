@@ -4,6 +4,24 @@ All notable changes to **mygit** are documented in this file (Keep a Changelog /
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-17
+
+### Added
+- **Multi-forge connectors (Milestone 2 graduated):**
+  - `ForgejoProvider` (`type = "forgejo"`) covering Codeberg, Forgejo, and self-hosted Gitea REST v1 APIs with pagination, org/user repo creation, and secret redaction (`REQ-031`).
+  - `BitbucketProvider` (`type = "bitbucket"`) for Bitbucket Cloud REST 2.0 supporting Bearer or Basic (`auth_username` + token) auth, `next` pagination, workspace slug normalization, and dual-secret redaction (`REQ-032`).
+  - `LocalBareProvider` (`type = "local"`, `path = "..."`) for cold local/NAS bare Git mirror backups without network/API calls (`REQ-028`).
+  - Single-repository `--repo <name>` mirroring on `generic-ssh` sources without requiring REST API listing (`REQ-027`).
+- **Parallelism & workspace bootstrap:**
+  - Concurrent `--workers N` execution for `mygit status-all` and `mygit refresh-all` preserving deterministic sorted output (`REQ-026`).
+  - `mygit workspace clone <provider> [--dir PATH] [--include GLOB] [--exclude GLOB] [--workers N] [--dry-run] [--quiet-ok]` for bulk local cloning from any API provider (`REQ-034`).
+- **AI agent & worktree ergonomics:**
+  - Enriched `mygit wt list --json` returning `dirty`, `ahead`, `behind`, and `counts` per worktree, plus opt-in worktree file seeding via `wt create --copy-file PATH` and `[worktree] copy_files` with path-traversal and `[safety]` secret-glob protection (`REQ-029`).
+  - `mygit agent-init [--format agents-md|claude|cursor] [--write PATH] [--check]` generating or idempotently updating compact AI agent instruction blocks (`REQ-033`).
+- **Notifications & periodic automation (Milestone 3 graduated):**
+  - `[notifications]` support (`heartbeat_url`, `failure_url`, `webhook_url`, `ntfy_url`, `on_failure_only`) dispatching non-fatal bounded HTTPS notifications after `mirror sync` (`REQ-030`).
+  - `mygit timer install|status|remove` managing non-root Linux `systemd --user` timers for scheduled `mirror sync` without a resident daemon (`REQ-035`).
+
 ## [2.0.1] - 2026-12-17
 
 ### Added
