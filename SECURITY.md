@@ -4,7 +4,7 @@
 | Version | Supported |
 | :--- | :--- |
 | `2.0.x` | ✅ Yes |
-| `1.4.x` | ❌ Legacy archive (preserved on `master`) |
+| `1.4.x` | ❌ Legacy archive (preserved on tag `v1.4`) |
 
 ## Active Security Controls (QA-11X / DISA STIG V6R5 / OWASP ASVS 5.0)
 - **Credential Hygiene (`REQ-002`, `REQ-023`):** API tokens are resolved strictly via `token_env -> token_file (0600 enforced) -> token_cmd` (argument list, no shell, `10s` timeout), never persisted in `.git/config`, process arguments, or `stdout`/`stderr`/JSON outputs (automatic secret redaction).
