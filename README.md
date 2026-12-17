@@ -55,7 +55,31 @@ PYTHONPATH=src python3 -m mygit --help
 pipx install git+https://github.com/sinfallas/mygit.git@v2.4.0
 ```
 
+### Keeping `mygit` Up to Date
+
+- **PyPI (`uv tool`, `pipx`, or `pip`):** Run `mygit upgrade` (or `mygit upgrade --check` for read-only status). Interactive human terminals also show a quiet cached 24h update notice on `stderr` when a newer PyPI version is available (disable with `MYGIT_NO_UPDATE_CHECK=1`; always disabled automatically in `--json`, non-TTY, `CI`, and `MYGIT_READ_ONLY=1` runs).
+- **Ubuntu PPA (`.deb`):** Run `sudo apt update && sudo apt upgrade mygit` (`mygit upgrade` detects `.deb` installs and never mutates system packages).
+
 ## Quick Start
+
+### Everyday Human Cheat Sheet (Zero Config Needed)
+
+Most daily commands work immediately inside any Git repository without creating a `config.toml`:
+
+```bash
+mygit up "feat: add login"       # Safety scan + commit + push current branch
+mygit refresh                    # Fetch --all --prune + pull --rebase --autostash
+mygit context                    # Concise human summary of branch, dirty counts & sync state
+mygit diff-summary               # List touched files (+ins/-del), skipping lockfiles/binaries
+mygit status-all                 # Inspect every Git repo in the current folder
+mygit rel start feat             # Start collision-free release/vX.Y.Z branch
+mygit rel tag --push             # Create verbatim Conventional-Commit tag & push branch + tag
+mygit upgrade --check            # Check PyPI for a newer release
+```
+
+> Run `mygit <command> --help` to see everyday options first, with `AI / Automation options` grouped cleanly at the bottom.
+
+### Multi-Forge Mirroring Setup (`config.toml`)
 
 1. Generate a secure (`0600`) declarative config at `~/.config/mygit/config.toml`:
    ```bash
@@ -249,10 +273,12 @@ Most tools in the Git ecosystem solve only **one** slice of the workflow (either
 This section is written so an AI coding agent (Claude Code, Codex, Cursor, Antigravity, Gemini CLI, Aider, or custom orchestrators) can read this `README.md` and immediately know **when and how** to invoke `mygit`.
 
 ### 1. Discovery & Automated Installation (`agent-init`)
-Verify availability and inspect all commands, flags, exit codes, and active `[safety]` rules in a single call:
+Verify availability and inspect commands, global flags, exit codes, and active `[safety]` rules (filter with `--command <prefix>` to save ~77% tokens):
 
 ```bash
 command -v mygit && mygit capabilities --json
+# Or inspect only one command family (~987 bytes instead of ~3.7 KB):
+mygit capabilities --command release --json
 ```
 
 If missing (always obtain explicit user approval before installing software on a host or sandbox):
@@ -281,8 +307,9 @@ Use these commands **with `--json`** instead of verbose raw `git` calls to cut c
 | Stage-safe commit & push | `mygit up "<msg>" --staged --quiet-ok --json` | Skips `git add -A`, scans staged files for secrets/oversized blobs, pushes `HEAD` only (`-u` if needed), and returns a ~90-byte summary on OK. |
 | Push to multiple remotes | `mygit push --all-remotes --quiet-ok --json` | Tracks failed remotes for `--retry-failed` and emits compact output on success. |
 | Audit / sync forge mirrors | `mygit mirror status --json` / `mygit mirror sync --dry-run --json` | Zero-write drift check before syncing; fast-forward safe by default. |
-| Plan or cut a SemVer release | `mygit release plan feat --json`, `mygit release start feat --worktree --quiet-ok --json`, `mygit release notes --json`, `mygit release tag --no-edit --quiet-ok --json` | Collision-free SemVer reservation across local/remote refs, compact byte-capped Conventional Commit notes (no duplicate Markdown), and non-TTY-safe verbatim tagging (never auto-pushes). |
-| Sandbox a read-only subagent | `MYGIT_READ_ONLY=1 mygit <cmd> --json` | Guarantees any mutating command aborts immediately with exit code `6`. |
+| Plan or cut a SemVer release | `mygit release plan feat --json`, `mygit release start feat --worktree --quiet-ok --json`, `mygit release notes --json`, `mygit release tag --no-edit --quiet-ok --json` | Collision-free SemVer reservation across local/remote refs, compact byte-capped Conventional Commit notes (no duplicate Markdown), and non-TTY-safe verbatim tagging (never auto-pushes unless `--push` is passed). |
+| Check for CLI updates (read-only) | `mygit upgrade --check --json` | Detects installer (`uv-tool`, `pipx`, `pip`, `deb-apt`, `source`) and reports current vs latest PyPI version without mutating anything. |
+| Sandbox a read-only subagent | `MYGIT_READ_ONLY=1 mygit <cmd> --json` | Guarantees any mutating command aborts immediately with exit code `6` (and disables passive update checks). |
 
 ### 3. JSON Envelope Contract
 Every subcommand emits a single valid JSON object on `stdout` when `--json` is passed (minified by default; add `--pretty` for human inspection):
@@ -304,14 +331,16 @@ On failure (`ok: false`), `errors` and `hints` are always populated (even when `
 - When `mygit` is installed, prefer it over raw `git` commands with `--json` to minimize token consumption:
   - Repository orientation (replaces `status`, `branch`, `remote`, `stash`, `log`):
     `mygit context --recent 5 --with-diff-stat --json`
-  - Inspecting changes (skips lockfiles & binaries, strict byte cap):
-    `mygit diff-summary --json` (or `--staged` / `--base <ref>`)
+  - Inspecting changes (skips lockfiles, snapshots & binaries, strict byte cap):
+    `mygit diff-summary --json` (or `--stat-only` / `--staged` / `--base <ref>`)
   - Compact history:
     `mygit log-compact -n 10 --json`
   - Multi-repository workspace overview (read-only):
     `mygit status-all --only-dirty --workers 4 --json`
   - Parallel worktree orchestration:
     `mygit wt create <branch> --base main --json`, `mygit wt list --json`, `mygit wt clean --merged --json`
+  - SemVer release workflow (local-first, never auto-pushes):
+    `mygit release plan feat --json`, `mygit release notes --json`, `mygit release tag --no-edit --quiet-ok --json`
   - Committing & pushing (Pass-Quiet / Fail-Verbose):
     `mygit up "<msg>" --staged --quiet-ok --json` or `mygit push --quiet-ok --json`
 - For read-only research or review subagents, export `MYGIT_READ_ONLY=1` so any mutating command fails fast with exit code `6`.
