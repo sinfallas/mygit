@@ -30,6 +30,7 @@ from mygit.providers import (
     create_provider_client,
     filter_repos,
 )
+from mygit.version import __version__
 
 
 class _MockForgeState:
@@ -485,7 +486,7 @@ def test_req_014_req_015_req_019_cli_entrypoints_and_json_envelope(
     assert run_cli(["capabilities", "--json", "--pretty"]) == 0
     caps_pretty = capsys.readouterr().out
     assert len(caps_min) < len(caps_pretty)
-    assert json.loads(caps_min)["data"]["version"] == "2.0.0"
+    assert json.loads(caps_min)["data"]["version"] == __version__
 
     cfg_path = tmp_path / "cli-config.toml"
     assert run_cli(["init", "--config", str(cfg_path), "--json"]) == 0

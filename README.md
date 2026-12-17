@@ -52,7 +52,7 @@ pip install --no-build-isolation .
 # Or invoke as a Python module:
 PYTHONPATH=src python3 -m mygit --help
 # Or install directly from a GitHub release tag:
-pipx install git+https://github.com/sinfallas/mygit.git@v2.0.0
+pipx install git+https://github.com/sinfallas/mygit.git@v2.0.1
 ```
 
 ## Quick Start

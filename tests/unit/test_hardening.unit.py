@@ -37,6 +37,7 @@ from mygit.providers.base import (
     retry_delay_sec,
 )
 from mygit.remotes import PushOptions, push_repository
+from mygit.version import __version__
 
 
 def test_req_023_token_file_and_token_cmd_precedence(
@@ -428,4 +429,4 @@ def test_root_mygit_launcher_executes_cli() -> None:
         timeout=10,
     )
     assert res.returncode == 0
-    assert "2.0.0" in res.stdout
+    assert __version__ in res.stdout

@@ -112,7 +112,7 @@ docker run --rm --restart=no --network none --read-only \
         mkdir -p /tmp/smoke-site
         uv pip install --offline --no-deps --target /tmp/smoke-site /app/dist/*.whl
         PYTHONPATH=/tmp/smoke-site python3 -m mygit --version
-        PYTHONPATH=/tmp/smoke-site python3 -m mygit capabilities --json | python3 -c "import json,sys; d=json.load(sys.stdin); assert d[\"ok\"] and d[\"data\"][\"version\"]==\"2.0.0\"; print(\"SMOKE_OK:\", len(d[\"data\"][\"commands\"]), \"commands\")"
+        PYTHONPATH=/tmp/smoke-site python3 -m mygit capabilities --json | PYTHONPATH=/tmp/smoke-site python3 -c "import json,sys,mygit; d=json.load(sys.stdin); assert d[\"ok\"] and d[\"data\"][\"version\"]==mygit.__version__; print(\"SMOKE_OK:\", mygit.__version__, len(d[\"data\"][\"commands\"]), \"commands\")"
     '
 
 echo "✅ Built artifacts:"

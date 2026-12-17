@@ -62,6 +62,7 @@ from mygit.safety import (
     ensure_writable,
     scan_working_tree,
 )
+from mygit.version import __version__
 
 VALID_TOML = """
 [defaults]
@@ -379,7 +380,7 @@ def test_req_016_context_enriched_compact_and_capabilities(tmp_path: Path) -> No
 
     cfg = load_config(tmp_path / "none.toml", require_exists=False)
     caps = collect_capabilities(cfg)
-    assert caps["version"] == "2.0.0"
+    assert caps["version"] == __version__
     assert 3 not in caps["exit_codes"]
     names = {c["name"] for c in caps["commands"]}
     assert {"mirror sync", "diff-summary", "log-compact", "status-all"} <= names
