@@ -29,7 +29,7 @@ Options:
   --build-only       Build dist/ and run offline wheel smoke test only (no upload)
   --test-pypi        Publish built artifacts to TestPyPI (https://test.pypi.org/legacy/)
   --pypi             Publish built artifacts to PyPI (default)
-  --env-file PATH    Load UV_PUBLISH_TOKEN from a 0600 file (e.g. .env.publish)
+  --env-file PATH    Load UV_PUBLISH_TOKEN from a 0600 file (auto-checks .env.publish, then .env)
   -h, --help         Show this help message
 EOF
 }
@@ -125,10 +125,16 @@ fi
 
 if [ -n "$ENV_FILE" ]; then
     load_token_file "$ENV_FILE"
+elif [ -z "${UV_PUBLISH_TOKEN:-}" ]; then
+    if [ -f "$ROOT_DIR/.env.publish" ]; then
+        load_token_file "$ROOT_DIR/.env.publish"
+    elif [ -f "$ROOT_DIR/.env" ]; then
+        load_token_file "$ROOT_DIR/.env"
+    fi
 fi
 
-if [ -z "${UV_PUBLISH_TOKEN:-}" ]; then
-    echo "Error: UV_PUBLISH_TOKEN is not set. Export UV_PUBLISH_TOKEN or pass --env-file .env.publish (0600)." >&2
+if [ -z "${UV_PUBLISH_TOKEN:-}" ] || [ "${UV_PUBLISH_TOKEN}" = "<your-pypi-api-token>" ]; then
+    echo "Error: UV_PUBLISH_TOKEN is not set. Export UV_PUBLISH_TOKEN or create .env.publish / .env (chmod 600)." >&2
     exit 4
 fi
 
