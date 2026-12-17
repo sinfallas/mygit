@@ -7,7 +7,40 @@ A zero-dependency **Python 3.11+ stdlib** CLI for daily Git workflows, multi-rem
 - `git`
 - `ssh` (for Git transport) and `gnupg` (optional, for GPG-signed commits via `sup`/`--sign`)
 
-## Local Installation
+## Installation
+
+### Ubuntu 24.04 LTS & Ubuntu 26.04 LTS (Launchpad PPA)
+
+Official `.deb` packages are published on Launchpad at [ppa:sinfallas/stuff](https://launchpad.net/~sinfallas/+archive/ubuntu/stuff):
+
+```bash
+sudo add-apt-repository ppa:sinfallas/stuff
+sudo apt update
+sudo apt install mygit
+```
+
+Verify the installation:
+
+```bash
+mygit --version
+```
+
+### From GitHub (`pipx`, `uv`, or `pip`)
+
+Requires Python 3.11+ (zero external runtime dependencies):
+
+```bash
+# Recommended isolated CLI install via pipx:
+pipx install git+https://github.com/sinfallas/mygit.git@v2.0.0
+
+# Or via uv:
+uv tool install git+https://github.com/sinfallas/mygit.git@v2.0.0
+
+# Or via pip:
+pip install --user git+https://github.com/sinfallas/mygit.git@v2.0.0
+```
+
+### From a Local Source Checkout
 
 ```bash
 pip install --no-build-isolation .
@@ -139,3 +172,42 @@ force_push = false
 | `4` | Authentication, SSH, network, or API error |
 | `5` | Partial failure in batch operation |
 | `6` | Blocked by safety guardrail or missing confirmation |
+
+## AI Coding Agent Setup & Integration
+
+### 1. Detecting & Installing `mygit` in Agent Environments
+Check if `mygit` is already installed and inspect its machine-readable contract in one call:
+
+```bash
+command -v mygit && mygit capabilities --json
+```
+
+If missing (always obtain explicit user approval before installing software on a host or sandbox):
+- **Ubuntu 24.04 LTS / 26.04 LTS:** `sudo add-apt-repository -y ppa:sinfallas/stuff && sudo apt update && sudo apt install -y mygit`
+- **Container / virtualenv / other Linux or macOS:** `uv tool install git+https://github.com/sinfallas/mygit.git@v2.0.0` (or `pipx install git+https://github.com/sinfallas/mygit.git@v2.0.0`)
+
+### 2. Recommended Prompt Snippet (`AGENTS.md` / `CLAUDE.md` / `.cursorrules`)
+
+```markdown
+## Git Operations (Token-Efficient CLI via `mygit`)
+- When `mygit` is installed, prefer it over raw `git` commands with `--json` to minimize token consumption:
+  - Repository orientation (replaces `status`, `branch`, `remote`, `stash`, `log`):
+    `mygit context --recent 5 --with-diff-stat --json`
+  - Inspecting changes (skips lockfiles & binaries, strict byte cap):
+    `mygit diff-summary --json` (or `--staged` / `--base <ref>`)
+  - Compact history:
+    `mygit log-compact -n 10 --json`
+  - Multi-repository workspace overview (read-only):
+    `mygit status-all --only-dirty --json`
+  - Committing & pushing (Pass-Quiet / Fail-Verbose):
+    `mygit up "<msg>" --staged --quiet-ok --json` or `mygit push --quiet-ok --json`
+- For read-only research or review subagents, export `MYGIT_READ_ONLY=1` so any mutating command fails fast with exit code `6`.
+- Never bypass safety guardrails (`--allow-risky`, `--allow-protected`, `--yes`, `--force`) without explicit user approval.
+```
+
+## Testing, Security & License
+
+- **Testing Strategy:** see [TESTING.md](TESTING.md) (offline ephemeral Docker QA + opt-in `make qa-live-smoke`).
+- **Security Policy:** see [SECURITY.md](SECURITY.md).
+- **Release History:** see [CHANGELOG.md](CHANGELOG.md).
+- **License:** GNU General Public License v2.0 only (`GPL-2.0-only`) — see [LICENSE](LICENSE).
