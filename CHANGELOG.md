@@ -4,6 +4,11 @@ All notable changes to **mygit** are documented in this file (Keep a Changelog /
 
 ## [Unreleased]
 
+### Added
+- Published on PyPI as [`mygit-cli`](https://pypi.org/project/mygit-cli/) (`2.0.0`), installing the `mygit` CLI with zero external runtime dependencies.
+- Hardened local Docker PyPI build/publish workflow (`scripts/publish-pypi.sh` with offline wheel smoke test and `0600`-enforced `.env.publish`/`.env` token loading) and `.env.example` template.
+- Updated `README.md` with Ubuntu 24.04/26.04 Launchpad PPA, PyPI (`pipx`/`uv`/`uvx`/`pip`), and AI coding agent integration instructions.
+
 ## [2.0.0] - 2026-12-17
 
 ### Added

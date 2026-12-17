@@ -25,19 +25,22 @@ Verify the installation:
 mygit --version
 ```
 
-### From GitHub (`pipx`, `uv`, or `pip`)
+### From PyPI (`mygit-cli`) — Linux, macOS & Windows
 
-Requires Python 3.11+ (zero external runtime dependencies):
+Published on PyPI at [mygit-cli](https://pypi.org/project/mygit-cli/) (requires Python 3.11+, zero external runtime dependencies; installs the `mygit` command):
 
 ```bash
 # Recommended isolated CLI install via pipx:
-pipx install git+https://github.com/sinfallas/mygit.git@v2.0.0
+pipx install mygit-cli
 
 # Or via uv:
-uv tool install git+https://github.com/sinfallas/mygit.git@v2.0.0
+uv tool install mygit-cli
+
+# Or run ephemerally without installing:
+uvx --from mygit-cli mygit --help
 
 # Or via pip:
-pip install --user git+https://github.com/sinfallas/mygit.git@v2.0.0
+pip install --user mygit-cli
 ```
 
 ### From a Local Source Checkout
@@ -48,6 +51,8 @@ pip install --no-build-isolation .
 ./mygit --help
 # Or invoke as a Python module:
 PYTHONPATH=src python3 -m mygit --help
+# Or install directly from a GitHub release tag:
+pipx install git+https://github.com/sinfallas/mygit.git@v2.0.0
 ```
 
 ## Quick Start
@@ -183,8 +188,8 @@ command -v mygit && mygit capabilities --json
 ```
 
 If missing (always obtain explicit user approval before installing software on a host or sandbox):
-- **Ubuntu 24.04 LTS / 26.04 LTS:** `sudo add-apt-repository -y ppa:sinfallas/stuff && sudo apt update && sudo apt install -y mygit`
-- **Container / virtualenv / other Linux or macOS:** `uv tool install git+https://github.com/sinfallas/mygit.git@v2.0.0` (or `pipx install git+https://github.com/sinfallas/mygit.git@v2.0.0`)
+- **Ubuntu 24.04 LTS / 26.04 LTS (PPA):** `sudo add-apt-repository -y ppa:sinfallas/stuff && sudo apt update && sudo apt install -y mygit`
+- **PyPI (`uv` / `pipx` — Linux, macOS, Windows, containers):** `uv tool install mygit-cli` or `pipx install mygit-cli` (or ephemeral `uvx --from mygit-cli mygit context --json`)
 
 ### 2. Recommended Prompt Snippet (`AGENTS.md` / `CLAUDE.md` / `.cursorrules`)
 
