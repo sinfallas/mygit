@@ -1,5 +1,5 @@
 .PHONY: qa-lint qa-unit qa-integration qa-live-smoke qa-ci certify qa-all clean-cache clean qa-clean \
-	docs-llms docs-build docs-serve docs-check docs-deploy docs-clean
+	docs-llms docs-build docs-serve docs-serve-es docs-check docs-deploy docs-clean
 
 COMPOSE_FILE ?= docker-compose.qa.yml
 DOCS_COMPOSE_FILE ?= docker-compose.docs.yml
@@ -61,20 +61,25 @@ docs-llms:
 		python3 scripts/generate-llms-txt.py --config zensical.toml
 
 docs-build: docs-llms
-	@echo "🏗️  [DOCS] Building static documentation site offline via Zensical Docker..."
+	@echo "🏗️  [DOCS] Building EN (/) and ES (/es/) static documentation sites offline via Zensical Docker..."
 	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(DOCS_COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" docs-build
+	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(DOCS_COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" docs-build-es
 	@if [ -f website/docs/_headers ] && [ ! -f site/_headers ]; then cp website/docs/_headers site/_headers; fi
 	@rm -rf .cache
 
 docs-serve: docs-llms
-	@echo "🌐 [DOCS] Serving live preview at http://127.0.0.1:8000 (Ctrl+C to stop)..."
+	@echo "🌐 [DOCS] Serving live English preview at http://127.0.0.1:8000 (Ctrl+C to stop)..."
 	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(DOCS_COMPOSE_FILE)" run --rm --service-ports -u "$(QA_UID):$(QA_GID)" docs-serve
 
+docs-serve-es:
+	@echo "🌐 [DOCS] Serving live Spanish preview at http://127.0.0.1:8000 (Ctrl+C to stop)..."
+	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(DOCS_COMPOSE_FILE)" run --rm --service-ports -u "$(QA_UID):$(QA_GID)" docs-serve-es
+
 docs-check:
-	@echo "✅ [DOCS] Verifying llms.txt freshness, site/ integrity, and Cloudflare dry-run..."
+	@echo "✅ [DOCS] Verifying llms.txt freshness, EN/ES site/ integrity, and Cloudflare dry-run..."
 	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" $(SERVICE_NAME) bash -euo pipefail -c '\
 		python3 scripts/generate-llms-txt.py --config zensical.toml --check && \
-		for f in site/index.html site/_headers site/llms.txt site/llms-full.txt site/sitemap.xml; do \
+		for f in site/index.html site/es/index.html site/_headers site/llms.txt site/llms-full.txt site/sitemap.xml site/es/sitemap.xml; do \
 			test -s "$$f" || { echo "Missing or empty docs artifact: $$f" >&2; exit 1; }; \
 		done && \
 		if find site -iname "*spec*" -o -path "site/specs*" | grep -q .; then \

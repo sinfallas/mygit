@@ -741,7 +741,7 @@ All linters, static analyzers, security checks, and test suites run locally insi
 - **Integration Suite (`make qa-integration`):** end-to-end tests using real local bare Git repositories and a local HTTP stub server.
 - **Opt-In Live Smoke (`make qa-live-smoke`):** gated behind `MYGIT_LIVE_TEST=1` against disposable sandbox repositories (never run offline).
 - **Packaging Parity (`./scripts/publish-pypi.sh --build-only`):** offline hardened Docker build of `sdist` + `wheel` with a clean wheel install smoke test.
-- **Documentation Site (`make docs-build`, `make docs-check`, `make docs-serve`):** offline non-root Zensical build with deterministic `llms.txt` / `llms-full.txt` freshness verification and Cloudflare Pages `_headers` validation.
+- **Documentation Site (`make docs-build`, `make docs-check`, `make docs-serve`, `make docs-serve-es`):** offline non-root Zensical build (English at `/` and Spanish at `/es/`) with deterministic `llms.txt` / `llms-full.txt` freshness verification and Cloudflare Pages `_headers` validation.
 
 ## Security Policy & Controls
 

@@ -132,6 +132,7 @@ validate_site_artifacts() {
     local required=(
         "$ROOT_DIR/wrangler.toml"
         "$SITE_DIR/index.html"
+        "$SITE_DIR/es/index.html"
         "$SITE_DIR/_headers"
         "$SITE_DIR/llms.txt"
         "$SITE_DIR/llms-full.txt"
@@ -196,6 +197,9 @@ if [ "$DO_BUILD" -eq 1 ]; then
         QA_UID="$UID_NUM" QA_GID="$GID_NUM" \
             docker compose --project-directory "$ROOT_DIR" -f "$ROOT_DIR/docker-compose.docs.yml" \
             run --rm -T -u "$UID_NUM:$GID_NUM" docs-build
+        QA_UID="$UID_NUM" QA_GID="$GID_NUM" \
+            docker compose --project-directory "$ROOT_DIR" -f "$ROOT_DIR/docker-compose.docs.yml" \
+            run --rm -T -u "$UID_NUM:$GID_NUM" docs-build-es
         if [ -f "$ROOT_DIR/website/docs/_headers" ] && [ ! -f "$SITE_DIR/_headers" ]; then
             cp "$ROOT_DIR/website/docs/_headers" "$SITE_DIR/_headers"
         fi

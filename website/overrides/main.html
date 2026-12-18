@@ -1,0 +1,10 @@
+{#-
+  SPDX-License-Identifier: GPL-2.0-only
+  Add x-default hreflang fallback pointing to canonical English documentation.
+-#}
+{% extends "base.html" %}
+
+{% block extrahead %}
+  {{ super() }}
+  <link rel="alternate" href="https://mygit.sinfallas.org/" hreflang="x-default">
+{% endblock %}

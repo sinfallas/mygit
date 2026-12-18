@@ -87,6 +87,16 @@ accent = "amber"
 toggle.icon = "lucide/moon"
 toggle.name = "Switch to system preference"
 
+[[project.extra.alternate]]
+name = "English"
+link = "https://mygit.sinfallas.org/"
+lang = "en"
+
+[[project.extra.alternate]]
+name = "Español"
+link = "https://mygit.sinfallas.org/es/"
+lang = "es"
+
 [[project.extra.social]]
 icon = "fontawesome/brands/github"
 link = "https://github.com/sinfallas/mygit"

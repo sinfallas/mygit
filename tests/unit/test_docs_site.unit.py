@@ -19,7 +19,9 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DOCS_ROOT = REPO_ROOT / "website" / "docs"
+DOCS_ES_ROOT = REPO_ROOT / "website" / "docs-es"
 ZENSICAL_TOML = REPO_ROOT / "zensical.toml"
+ZENSICAL_ES_TOML = REPO_ROOT / "zensical.es.toml"
 LLMS_SCRIPT = REPO_ROOT / "scripts" / "generate-llms-txt.py"
 DEPLOY_SCRIPT = REPO_ROOT / "scripts" / "deploy-cloudflare.sh"
 
@@ -324,3 +326,126 @@ def test_req_048_cloudflare_pages_artifacts_and_deploy_script_guardrails(
     )
     assert miss_res.returncode == 2
     assert "missing or empty" in miss_res.stderr
+
+
+def _assert_markdown_tree_clean(docs_root: Path) -> list[Path]:
+    md_files = sorted(docs_root.rglob("*.md"))
+    assert len(md_files) >= 11
+    for md_file in md_files:
+        raw = md_file.read_text(encoding="utf-8")
+        assert "docs/specs/" not in raw, f"Spec path leaked in {md_file}"
+        assert "SPEC-MYGIT-" not in raw, f"Spec ID leaked in {md_file}"
+        assert _SECRET_LEAK_RE.search(raw) is None, (
+            f"Secret pattern leaked in {md_file}"
+        )
+
+        stripped = _FENCE_RE.sub("", raw)
+        for match in _MD_LINK_RE.finditer(stripped):
+            target = match.group(1).strip().split("#", 1)[0]
+            if not target or target.startswith(("http://", "https://", "mailto:")):
+                continue
+            resolved = (md_file.parent / target).resolve()
+            assert docs_root.resolve() in resolved.parents, (
+                f"Link escapes docs: {target}"
+            )
+            assert resolved.is_file(), f"Broken relative link '{target}' in {md_file}"
+    return md_files
+
+
+def test_req_049_bilingual_spanish_site_parity_and_build_guards(
+    tmp_path: Path,
+) -> None:
+    """REQ-049: EN (/) + ES (/es/) dual Zensical config, 1:1 parity, SEO, and deploy guards."""
+    en_project = tomllib.loads(ZENSICAL_TOML.read_text(encoding="utf-8"))["project"]
+    es_project = tomllib.loads(ZENSICAL_ES_TOML.read_text(encoding="utf-8"))["project"]
+
+    expected_alternate = [
+        {"name": "English", "link": "https://mygit.sinfallas.org/", "lang": "en"},
+        {"name": "Español", "link": "https://mygit.sinfallas.org/es/", "lang": "es"},
+    ]
+    assert en_project["extra"]["alternate"] == expected_alternate
+    assert es_project["extra"]["alternate"] == expected_alternate
+
+    assert es_project["site_url"] == "https://mygit.sinfallas.org/es/"
+    assert es_project["docs_dir"] == "website/docs-es"
+    assert es_project["site_dir"] == "site/es"
+    assert es_project["edit_uri"] == "edit/master/website/docs-es/"
+    assert es_project["theme"]["language"] == "es"
+    assert es_project["theme"]["font"] is False
+    assert es_project["theme"]["custom_dir"] == "website/overrides"
+    assert "stylesheets/extra.css" in es_project["extra_css"]
+    assert (
+        es_project["markdown_extensions"]["pymdownx"]["highlight"]["anchor_linenums"]
+        is False
+    )
+    es_schemes = {
+        p.get("scheme") for p in es_project["theme"]["palette"] if "scheme" in p
+    }
+    assert {"default", "slate"} <= es_schemes
+
+    en_nav = _iter_nav_paths(en_project["nav"])
+    es_nav = _iter_nav_paths(es_project["nav"])
+    assert es_nav == en_nav
+    for rel in es_nav:
+        assert (DOCS_ES_ROOT / rel).is_file(), f"Missing ES nav page: {rel}"
+
+    en_rel_md = sorted(str(p.relative_to(DOCS_ROOT)) for p in DOCS_ROOT.rglob("*.md"))
+    es_rel_md = sorted(
+        str(p.relative_to(DOCS_ES_ROOT))
+        for p in _assert_markdown_tree_clean(DOCS_ES_ROOT)
+    )
+    assert es_rel_md == en_rel_md
+
+    assert (DOCS_ES_ROOT / "stylesheets" / "extra.css").read_bytes() == (
+        DOCS_ROOT / "stylesheets" / "extra.css"
+    ).read_bytes()
+    for root_only in ("llms.txt", "llms-full.txt", "_headers", "robots.txt"):
+        assert not (DOCS_ES_ROOT / root_only).exists()
+
+    main_override = (REPO_ROOT / "website" / "overrides" / "main.html").read_text(
+        encoding="utf-8"
+    )
+    assert 'hreflang="x-default"' in main_override
+    assert "https://mygit.sinfallas.org/" in main_override
+
+    alt_override = (
+        REPO_ROOT / "website" / "overrides" / "partials" / "alternate.html"
+    ).read_text(encoding="utf-8")
+    assert 'aria-current="page"' in alt_override
+    assert 'lang="{{ alt.lang }}"' in alt_override
+
+    robots = (DOCS_ROOT / "robots.txt").read_text(encoding="utf-8")
+    assert "Sitemap: https://mygit.sinfallas.org/sitemap.xml" in robots
+    assert "Sitemap: https://mygit.sinfallas.org/es/sitemap.xml" in robots
+
+    headers = (DOCS_ROOT / "_headers").read_text(encoding="utf-8")
+    assert "/es/assets/*" in headers
+
+    compose = (REPO_ROOT / "docker-compose.docs.yml").read_text(encoding="utf-8")
+    assert "docs-build-es:" in compose
+    assert "docs-serve-es:" in compose
+    assert "zensical.es.toml" in compose
+
+    makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+    assert "docs-build-es" in makefile
+    assert "docs-serve-es:" in makefile
+    assert "site/es/index.html" in makefile
+    assert "site/es/sitemap.xml" in makefile
+
+    # Deployer must reject site/ when EN artifacts exist but site/es/index.html is missing
+    fake_root = tmp_path / "repo_es_missing"
+    (fake_root / "scripts").mkdir(parents=True)
+    (fake_root / "site").mkdir(parents=True)
+    fake_script = fake_root / "scripts" / "deploy-cloudflare.sh"
+    shutil.copy2(DEPLOY_SCRIPT, fake_script)
+    shutil.copy2(REPO_ROOT / "wrangler.toml", fake_root / "wrangler.toml")
+    for rel in ("index.html", "_headers", "llms.txt", "llms-full.txt"):
+        (fake_root / "site" / rel).write_text("ok\n", encoding="utf-8")
+    miss_es = subprocess.run(
+        [str(fake_script), "--dry-run"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert miss_es.returncode == 2
+    assert "es/index.html" in miss_es.stderr

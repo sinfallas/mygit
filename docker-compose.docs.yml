@@ -32,9 +32,22 @@ services:
     network_mode: none
     command: ["build", "--clean", "--strict"]
 
+  docs-build-es:
+    <<: *docs-common
+    hostname: mygit_docs_build_es
+    network_mode: none
+    command: ["build", "-f", "zensical.es.toml", "--clean", "--strict"]
+
   docs-serve:
     <<: *docs-common
     hostname: mygit_docs_serve
     ports:
       - "127.0.0.1:8000:8000"
     command: ["serve", "--dev-addr=0.0.0.0:8000"]
+
+  docs-serve-es:
+    <<: *docs-common
+    hostname: mygit_docs_serve_es
+    ports:
+      - "127.0.0.1:8000:8000"
+    command: ["serve", "-f", "zensical.es.toml", "--dev-addr=0.0.0.0:8000"]

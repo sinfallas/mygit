@@ -2,3 +2,4 @@ User-agent: *
 Allow: /
 
 Sitemap: https://mygit.sinfallas.org/sitemap.xml
+Sitemap: https://mygit.sinfallas.org/es/sitemap.xml
