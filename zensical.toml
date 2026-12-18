@@ -14,6 +14,7 @@ edit_uri = "edit/master/website/docs/"
 
 docs_dir = "website/docs"
 site_dir = "site"
+extra_css = ["stylesheets/extra.css"]
 
 nav = [
   { "Home" = "index.md" },
@@ -38,6 +39,8 @@ nav = [
 ]
 
 [project.theme]
+custom_dir = "website/overrides"
+font = false
 language = "en"
 features = [
   "content.code.annotate",
@@ -110,7 +113,7 @@ tables = {}
 toc.permalink = true
 pymdownx.betterem = {}
 pymdownx.details = {}
-pymdownx.highlight.anchor_linenums = true
+pymdownx.highlight.anchor_linenums = false
 pymdownx.highlight.line_spans = "__span"
 pymdownx.highlight.pygments_lang_class = true
 pymdownx.inlinehilite = {}

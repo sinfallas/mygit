@@ -1,0 +1,14 @@
+{#-
+  SPDX-License-Identifier: GPL-2.0-only
+  Static repository header link without client-side api.github.com stats fetch
+  (prevents anonymous GitHub 403 rate-limit console errors and layout shifts).
+-#}
+<a href="{{ config.repo_url }}" title="{{ lang.t('source') }}" class="md-source">
+  <div class="md-source__icon md-icon">
+    {% set icon = config.theme.icon.repo or "fontawesome/brands/git-alt" %}
+    {% include ".icons/" ~ icon ~ ".svg" %}
+  </div>
+  <div class="md-source__repository">
+    {{ config.repo_name }}
+  </div>
+</a>

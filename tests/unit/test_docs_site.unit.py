@@ -69,6 +69,18 @@ def test_req_042_zensical_config_and_nav_isolation(tmp_path: Path) -> None:
 
     features = set(project["theme"]["features"])
     assert {"content.code.copy", "navigation.instant", "search.highlight"} <= features
+    assert project["theme"]["font"] is False
+    assert project["theme"]["custom_dir"] == "website/overrides"
+    assert "stylesheets/extra.css" in project["extra_css"]
+    assert (
+        project["markdown_extensions"]["pymdownx"]["highlight"]["anchor_linenums"]
+        is False
+    )
+    assert (DOCS_ROOT / "stylesheets" / "extra.css").is_file()
+    source_override = (
+        REPO_ROOT / "website" / "overrides" / "partials" / "source.html"
+    ).read_text(encoding="utf-8")
+    assert 'data-md-component="source"' not in source_override
     schemes = {p.get("scheme") for p in project["theme"]["palette"] if "scheme" in p}
     assert {"default", "slate"} <= schemes
 
@@ -245,6 +257,7 @@ def test_req_048_cloudflare_pages_artifacts_and_deploy_script_guardrails(
         "Permissions-Policy:",
         "Strict-Transport-Security:",
         "Content-Security-Policy:",
+        "https://static.cloudflareinsights.com",
         "/llms.txt",
         "/llms-full.txt",
         "Content-Type: text/plain; charset=utf-8",
