@@ -74,4 +74,4 @@ mygit timer status
 mygit timer remove
 ```
 
-Combine with `[notifications]` in [Configuration (`config.toml`)](configuration.md) (`heartbeat_url`, `failure_url`, `webhook_url`, `ntfy_url`) for bounded post-sync alerts (`timeout <= 10s`).
+Combine with `[notifications]` in [Configuration (`config.toml`)](configuration.md) (`heartbeat_url`, `failure_url`, `webhook_url`, `ntfy_url`, `on_failure_only`, `timeout_sec`, `allow_insecure_http`) for bounded post-sync alerts (default `10s` timeout).

@@ -2,7 +2,7 @@
 
 A zero-dependency **Python 3.11+ stdlib** CLI for daily Git workflows, multi-remote pushes, direction-agnostic multi-forge mirroring (GitHub, GitLab, Forgejo/Codeberg/Gitea, Bitbucket Cloud, `generic-ssh`, and local bare backups), parallel worktrees, SemVer releases, and token-efficient AI coding agent automation.
 
-- **Documentation:** [https://mygit.sinfallas.org/](https://mygit.sinfallas.org/)
+- **Web Documentation:** [English (`https://mygit.sinfallas.org/`)](https://mygit.sinfallas.org/) · [Español (`https://mygit.sinfallas.org/es/`)](https://mygit.sinfallas.org/es/)
 - **AI / LLM Index:** [llms.txt](https://mygit.sinfallas.org/llms.txt) · [llms-full.txt](https://mygit.sinfallas.org/llms-full.txt)
 - **Packages:** [PyPI (`mygit-cli`)](https://pypi.org/project/mygit-cli/) · [Ubuntu PPA (`ppa:sinfallas/stuff`)](https://launchpad.net/~sinfallas/+archive/ubuntu/stuff)
 
@@ -62,7 +62,7 @@ mygit rel tag --push             # Create verbatim Conventional-Commit tag & pus
 mygit upgrade --check            # Check PyPI for a newer release
 ```
 
-For multi-forge mirroring (`config.toml`), run `mygit init`, export your forge tokens, verify with `mygit doctor`, and audit with `mygit mirror status` before running `mygit mirror sync`.
+For multi-forge mirroring or custom defaults (such as raising `git_timeout_sec` for repositories with long `pre-push` hooks), configure `~/.config/mygit/config.toml` (`chmod 600`) — either minimally or via `mygit init` — verify with `mygit doctor`, and audit with `mygit mirror status` before running `mygit mirror sync`. Full section-by-section reference: [Configuration (`config.toml`)](https://mygit.sinfallas.org/guides/configuration/) ([Español](https://mygit.sinfallas.org/es/guides/configuration/)).
 
 ## AI Coding Agents (Token-Efficient JSON)
 
@@ -79,17 +79,19 @@ Export `MYGIT_READ_ONLY=1` in read-only subagents so every mutating command abor
 
 ## Documentation Map
 
-| Guide | URL |
-| :--- | :--- |
-| Installation & Upgrades | [https://mygit.sinfallas.org/getting-started/installation/](https://mygit.sinfallas.org/getting-started/installation/) |
-| Quick Start | [https://mygit.sinfallas.org/getting-started/quick-start/](https://mygit.sinfallas.org/getting-started/quick-start/) |
-| Why `mygit`? (Comparison) | [https://mygit.sinfallas.org/getting-started/why-mygit/](https://mygit.sinfallas.org/getting-started/why-mygit/) |
-| Declarative Configuration (`config.toml`) | [https://mygit.sinfallas.org/guides/configuration/](https://mygit.sinfallas.org/guides/configuration/) |
-| Multi-Forge Mirroring & Timers | [https://mygit.sinfallas.org/guides/mirroring/](https://mygit.sinfallas.org/guides/mirroring/) |
-| SemVer Releases & Worktrees | [https://mygit.sinfallas.org/guides/releases-and-worktrees/](https://mygit.sinfallas.org/guides/releases-and-worktrees/) |
-| Command Reference | [https://mygit.sinfallas.org/reference/commands/](https://mygit.sinfallas.org/reference/commands/) |
-| Semantic Exit Codes (`0`, `1`, `2`, `4`, `5`, `6`) | [https://mygit.sinfallas.org/reference/exit-codes/](https://mygit.sinfallas.org/reference/exit-codes/) |
-| AI Coding Agent Playbook | [https://mygit.sinfallas.org/ai-agents/playbook/](https://mygit.sinfallas.org/ai-agents/playbook/) |
+Full bilingual documentation is published at **[https://mygit.sinfallas.org/](https://mygit.sinfallas.org/)** (English) and **[https://mygit.sinfallas.org/es/](https://mygit.sinfallas.org/es/)** (Español):
+
+| Guide | English | Español |
+| :--- | :--- | :--- |
+| Installation & Upgrades | [Installation](https://mygit.sinfallas.org/getting-started/installation/) | [Instalación](https://mygit.sinfallas.org/es/getting-started/installation/) |
+| Quick Start | [Quick Start](https://mygit.sinfallas.org/getting-started/quick-start/) | [Inicio rápido](https://mygit.sinfallas.org/es/getting-started/quick-start/) |
+| Why `mygit`? (Comparison) | [Why `mygit`?](https://mygit.sinfallas.org/getting-started/why-mygit/) | [¿Por qué `mygit`?](https://mygit.sinfallas.org/es/getting-started/why-mygit/) |
+| Declarative Configuration (`config.toml`) | [Configuration](https://mygit.sinfallas.org/guides/configuration/) | [Configuración](https://mygit.sinfallas.org/es/guides/configuration/) |
+| Multi-Forge Mirroring & Timers | [Mirroring](https://mygit.sinfallas.org/guides/mirroring/) | [Espejado](https://mygit.sinfallas.org/es/guides/mirroring/) |
+| SemVer Releases & Worktrees | [Releases & Worktrees](https://mygit.sinfallas.org/guides/releases-and-worktrees/) | [Releases y Worktrees](https://mygit.sinfallas.org/es/guides/releases-and-worktrees/) |
+| Command Reference | [Commands](https://mygit.sinfallas.org/reference/commands/) | [Comandos](https://mygit.sinfallas.org/es/reference/commands/) |
+| Semantic Exit Codes (`0`, `1`, `2`, `4`, `5`, `6`) | [Exit Codes](https://mygit.sinfallas.org/reference/exit-codes/) | [Códigos de salida](https://mygit.sinfallas.org/es/reference/exit-codes/) |
+| AI Coding Agent Playbook | [AI Playbook](https://mygit.sinfallas.org/ai-agents/playbook/) | [Guía IA](https://mygit.sinfallas.org/es/ai-agents/playbook/) |
 
 ## Testing, Security & License
 

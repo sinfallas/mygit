@@ -55,6 +55,8 @@ mygit rel tag --no-edit --push
 !!! warning "Non-TTY Editor Protection"
     In non-TTY / automated runs, `mygit rel tag` requires `--no-edit` or `--notes-file PATH`; otherwise it aborts immediately with exit code `6` instead of hanging on `GIT_EDITOR`. Tags are always created with `--cleanup=verbatim` and duplicate tags are rejected with exit code `2`.
 
+Customize `base_branches`, `remote`, and `tag_prefix` under `[release]` in [Configuration (`config.toml`)](configuration.md). *(Note: `mygit rel tag --push` and release remote fetches currently use the `300s` runner default timeout.)*
+
 ---
 
 ## Parallel Worktrees (`mygit wt`)

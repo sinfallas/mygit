@@ -27,6 +27,9 @@ mygit status-all
 !!! tip "Discoverable CLI Help"
     Run `mygit <command> --help` to see everyday human options first, with `AI / Automation options` cleanly separated at the bottom.
 
+!!! note "Long `pre-push` Hooks & Custom Timeouts"
+    Git commands use a default `300s` timeout (`[defaults].git_timeout_sec`). If a repository runs heavy `pre-push` hooks (test suites, linters, Trivy scans), create a minimal `0600` `~/.config/mygit/config.toml` setting `git_timeout_sec = 900` — see [Configuration (`config.toml`)](../guides/configuration.md).
+
 ## 2. Multi-Forge Mirroring Setup (`config.toml`)
 
 To mirror repositories across GitHub, GitLab (cloud or self-hosted), Forgejo/Codeberg/Gitea, Bitbucket Cloud, `generic-ssh`, or local bare backups:

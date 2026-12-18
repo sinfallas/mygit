@@ -55,6 +55,8 @@ mygit rel tag --no-edit --push
 !!! warning "Protección contra bloqueos de editor sin TTY"
     En ejecuciones no interactivas / sin TTY, `mygit rel tag` exige `--no-edit` o `--notes-file PATH`; de lo contrario aborta de inmediato con código de salida `6` en lugar de colgarse en `GIT_EDITOR`. Las etiquetas siempre se crean con `--cleanup=verbatim` y las etiquetas duplicadas se rechazan con código de salida `2`.
 
+Personaliza `base_branches`, `remote` y `tag_prefix` bajo `[release]` en [Configuración (`config.toml`)](configuration.md). *(Nota: `mygit rel tag --push` y los `fetch` remotos de release utilizan actualmente el timeout por defecto de `300s` del ejecutor.)*
+
 ---
 
 ## Worktrees paralelos (`mygit wt`)

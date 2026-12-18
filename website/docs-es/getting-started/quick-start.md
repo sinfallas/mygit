@@ -27,6 +27,9 @@ mygit status-all
 !!! tip "Ayuda CLI fácil de explorar"
     Ejecuta `mygit <comando> --help` para ver primero las opciones humanas habituales, con `AI / Automation options` separadas limpiamente al final.
 
+!!! note "Hooks `pre-push` largos y timeouts personalizados"
+    Los comandos Git usan un timeout por defecto de `300s` (`[defaults].git_timeout_sec`). Si un repositorio ejecuta hooks `pre-push` pesados (suites de pruebas, linters, escaneos Trivy), crea un `~/.config/mygit/config.toml` mínimo con permisos `0600` configurando `git_timeout_sec = 900` — consulta [Configuración (`config.toml`)](../guides/configuration.md).
+
 ## 2. Configuración de espejado multi-forja (`config.toml`)
 
 Para espejar repositorios entre GitHub, GitLab (nube o autohospedado), Forgejo/Codeberg/Gitea, Bitbucket Cloud, `generic-ssh` o respaldos locales *bare*:
