@@ -1,0 +1,864 @@
+# mygit — Complete Documentation
+
+> Zero-dependency Python 3.11+ stdlib CLI for daily Git workflows, multi-forge mirroring, parallel worktrees, SemVer releases, and token-efficient AI coding agents.
+> Canonical site: https://mygit.sinfallas.org/
+
+---
+
+<!-- Section: Overview | Title: Home | URL: https://mygit.sinfallas.org/ -->
+Source: https://mygit.sinfallas.org/
+Summary: **A zero-dependency Python 3.11+ standard-library CLI** for daily Git workflows, direction-agnostic multi-forge mirrorin
+
+# mygit
+
+**A zero-dependency Python 3.11+ standard-library CLI** for daily Git workflows, direction-agnostic multi-forge mirroring, parallel worktrees, SemVer releases, and token-efficient AI coding agent automation.
+
+- **Zero external runtime dependencies** — runs anywhere Python 3.11+ and `git` are installed (Linux, macOS, Windows).
+- **Safe by default** — pre-commit secret/file-size guardrails, non-forced fast-forward mirroring (`DIVERGED` detection + protected-branch locks), `0600` config enforcement, and `MYGIT_READ_ONLY=1` sandboxing.
+- **Built for both humans and LLMs** — concise terminal summaries for humans and deterministic minified, byte-capped `--json` envelopes for AI coding agents.
+
+---
+
+## Install in Seconds
+
+=== "PyPI (`uv` / `pipx`)"
+
+    ```bash
+    # Isolated CLI install with uv
+    uv tool install mygit-cli
+
+    # Or with pipx
+    pipx install mygit-cli
+
+    # Or run ephemerally without installing
+    uvx --from mygit-cli mygit --help
+    ```
+
+=== "Ubuntu 24.04 & 26.04 LTS (PPA)"
+
+    ```bash
+    sudo add-apt-repository ppa:sinfallas/stuff
+    sudo apt update
+    sudo apt install mygit
+    ```
+
+=== "Local Source"
+
+    ```bash
+    pip install --no-build-isolation .
+    # Or invoke directly from a checkout
+    ./mygit --help
+    ```
+
+Verify the installation:
+
+```bash
+mygit --version
+```
+
+---
+
+## Everyday Human Cheat Sheet
+
+Most commands work immediately inside any Git repository with **zero configuration**:
+
+```bash
+mygit up "feat: add login"       # Safety scan + commit + push current branch
+mygit refresh                    # Fetch --all --prune + pull --rebase --autostash
+mygit context                    # Concise branch, dirty counts & sync state summary
+mygit diff-summary               # Touched files (+ins/-del), skipping lockfiles & binaries
+mygit status-all                 # Inspect every Git repo in the current directory
+mygit rel start feat             # Start collision-free release/vX.Y.Z branch
+mygit rel tag --push             # Create verbatim Conventional-Commit tag & push
+mygit upgrade --check            # Check PyPI for a newer release
+```
+
+---
+
+## Token-Efficient AI Coding Agents
+
+Give Claude Code, Codex, Cursor, Antigravity, Gemini CLI, or custom agents structured, byte-capped Git context cutting token usage by 60–96%:
+
+```bash
+# 1. Inspect capabilities (filter by prefix for ~77% fewer tokens)
+mygit capabilities --command release --json
+
+# 2. Single-call repo snapshot (<= 4 KB) replacing 5–6 raw git commands
+mygit context --recent 5 --with-diff-stat --json
+
+# 3. Diff summary excluding lockfiles, snapshots & binaries (<= 4 KB)
+mygit diff-summary --json
+
+# 4. Install a compact instruction block into AGENTS.md / CLAUDE.md / .cursorrules
+mygit agent-init --format agents-md --write AGENTS.md --json
+```
+
+!!! tip "Machine-Readable Documentation for AI Tools"
+    Fetch [llms.txt](https://mygit.sinfallas.org/llms.txt) for a compact documentation index (`<= 4 KB`) or [llms-full.txt](https://mygit.sinfallas.org/llms-full.txt) for the complete documentation corpus in plain Markdown.
+
+---
+
+## Explore the Documentation
+
+| Section | What You Will Find |
+| :--- | :--- |
+| [Installation](getting-started/installation.md) | Ubuntu Launchpad PPA, PyPI (`uv`, `pipx`, `pip`), source checkouts, and `mygit upgrade`. |
+| [Quick Start](getting-started/quick-start.md) | Daily zero-config commands and 4-step multi-forge mirroring setup. |
+| [Why mygit?](getting-started/why-mygit.md) | Capability matrix comparing `mygit` against Gickup, gita/mani/myrepos, RTK, and Worktrunk. |
+| [Configuration](guides/configuration.md) | Complete `~/.config/mygit/config.toml` reference for providers, safety, release, and notifications. |
+| [Multi-Forge Mirroring](guides/mirroring.md) | GitHub, GitLab, Forgejo/Codeberg/Gitea, Bitbucket Cloud, `generic-ssh`, local bare backups, and `systemd --user` timers. |
+| [Releases & Worktrees](guides/releases-and-worktrees.md) | Collision-free SemVer releases (`mygit rel`) and parallel worktree orchestration (`mygit wt`). |
+| [Command Reference](reference/commands.md) | Complete catalog of subcommands and flags. |
+| [Semantic Exit Codes](reference/exit-codes.md) | Deterministic exit codes (`0`, `1`, `2`, `4`, `5`, `6`) and recovery rules. |
+| [AI Agent Playbook](ai-agents/playbook.md) | Task-to-command matrix, JSON envelope contract, `MYGIT_READ_ONLY=1`, and prompt snippets. |
+
+---
+
+<!-- Section: Getting Started | Title: Installation | URL: https://mygit.sinfallas.org/getting-started/installation/ -->
+Source: https://mygit.sinfallas.org/getting-started/installation/
+Summary: Official `.deb` packages are published on Launchpad at [ppa:sinfallas/stuff](https://launchpad.net/~sinfallas/+archive/u
+
+# Installation
+
+## Requirements
+
+- `python3 >= 3.11` (zero external runtime packages required)
+- `git`
+- `ssh` (for Git SSH transport)
+- `gnupg` (optional, for GPG-signed commits and tags via `sup` / `--sign`)
+
+## Ubuntu 24.04 LTS & Ubuntu 26.04 LTS (Launchpad PPA)
+
+Official `.deb` packages are published on Launchpad at [ppa:sinfallas/stuff](https://launchpad.net/~sinfallas/+archive/ubuntu/stuff):
+
+```bash
+sudo add-apt-repository ppa:sinfallas/stuff
+sudo apt update
+sudo apt install mygit
+```
+
+Verify the installation:
+
+```bash
+mygit --version
+```
+
+## PyPI (`mygit-cli`) — Linux, macOS & Windows
+
+Published on PyPI at [mygit-cli](https://pypi.org/project/mygit-cli/) (installs the `mygit` console command):
+
+=== "uv (Recommended)"
+
+    ```bash
+    uv tool install mygit-cli
+    ```
+
+=== "pipx"
+
+    ```bash
+    pipx install mygit-cli
+    ```
+
+=== "Ephemeral (`uvx`)"
+
+    ```bash
+    uvx --from mygit-cli mygit --help
+    ```
+
+=== "pip"
+
+    ```bash
+    pip install --user mygit-cli
+    ```
+
+## Local Source Checkout or Release Tag
+
+```bash
+# Install from a local checkout
+pip install --no-build-isolation .
+
+# Run directly via the repository launcher
+./mygit --help
+
+# Run as a Python module
+PYTHONPATH=src python3 -m mygit --help
+
+# Install a pinned GitHub release tag with pipx
+pipx install git+https://github.com/sinfallas/mygit.git@v2.4.0
+```
+
+## Keeping `mygit` Up to Date
+
+`mygit` detects how it was installed (`uv-tool`, `pipx`, `pip`, `deb-apt`, or `source`) and protects system packages from accidental mutation:
+
+```bash
+# Read-only version check against PyPI
+mygit upgrade --check
+
+# Upgrade PyPI-managed installs (uv tool, pipx, or pip)
+mygit upgrade
+
+# Non-interactive upgrade (requires explicit confirmation flag)
+mygit upgrade --yes --json
+```
+
+!!! info "Debian / Ubuntu PPA Packages"
+    When `mygit` is installed via `.deb` / `apt`, `mygit upgrade` never mutates system packages and prints the exact manual upgrade command instead:
+    ```bash
+    sudo apt update && sudo apt upgrade mygit
+    ```
+
+### Passive Interactive Update Notice
+
+Interactive human TTY runs display at most one cached (24-hour, `~/.cache/mygit/update-check.json`, mode `0600`) single-line notice on `stderr` when a newer PyPI release is published.
+
+Update checks are **automatically disabled** (zero HTTP calls, zero extra output) whenever any of the following hold:
+
+- `--json` is passed
+- `stderr` / `stdin` is non-TTY
+- `CI` environment variable is set
+- `MYGIT_READ_ONLY=1` is set
+- `MYGIT_NO_UPDATE_CHECK=1` is set
+
+---
+
+<!-- Section: Getting Started | Title: Quick Start | URL: https://mygit.sinfallas.org/getting-started/quick-start/ -->
+Source: https://mygit.sinfallas.org/getting-started/quick-start/
+Summary: Most everyday commands run out of the box inside any Git repository — no `config.toml` needed:
+
+# Quick Start
+
+## 1. Daily Human Workflows (Zero Config)
+
+Most everyday commands run out of the box inside any Git repository — no `config.toml` needed:
+
+```bash
+# Scan for secrets/oversized files, commit dirty changes, and push current branch
+mygit up "feat: add login"
+
+# Commit only already-staged changes and GPG-sign the commit
+mygit sup "fix: validate token" --staged
+
+# Fetch --all --tags --prune and rebase with autostash
+mygit refresh
+
+# Concise repository overview (branch, dirty counts, ahead/behind, worktrees, locks)
+mygit context
+
+# List touched files (+ins/-del) skipping lockfiles and binaries
+mygit diff-summary
+
+# Scan every immediate Git repository in the current workspace folder
+mygit status-all
+```
+
+!!! tip "Discoverable CLI Help"
+    Run `mygit <command> --help` to see everyday human options first, with `AI / Automation options` cleanly separated at the bottom.
+
+## 2. Multi-Forge Mirroring Setup (`config.toml`)
+
+To mirror repositories across GitHub, GitLab (cloud or self-hosted), Forgejo/Codeberg/Gitea, Bitbucket Cloud, `generic-ssh`, or local bare backups:
+
+1. **Generate a `0600` declarative config** at `~/.config/mygit/config.toml`:
+
+   ```bash
+   mygit init
+   ```
+
+2. **Supply forge API tokens via environment variables** (or `token_file` with `0600` permissions / `token_cmd` argument list — tokens are never stored in `.git/config` or printed in logs):
+
+   ```bash
+   export MYGIT_GITHUB_TOKEN="..."
+   export MYGIT_GITLAB_TOKEN="..."
+   ```
+
+3. **Verify Git, `ssh-agent`, config permissions, SSH, and API connectivity:**
+
+   ```bash
+   mygit doctor
+   ```
+
+4. **Audit mirror drift read-only, preview, and sync:**
+
+   ```bash
+   mygit mirror status
+   mygit mirror sync --dry-run
+   mygit mirror sync
+   ```
+
+## Next Steps
+
+- Configure providers, safety guardrails, and notifications in [Configuration (`config.toml`)](../guides/configuration.md).
+- Learn safe mirroring and `systemd --user` timers in [Multi-Forge Mirroring](../guides/mirroring.md).
+- Set up SemVer releases and parallel worktrees in [Releases & Worktrees](../guides/releases-and-worktrees.md).
+- Integrate with LLM coding agents in the [AI Coding Agent Playbook](../ai-agents/playbook.md).
+
+---
+
+<!-- Section: Getting Started | Title: Why mygit? | URL: https://mygit.sinfallas.org/getting-started/why-mygit/ -->
+Source: https://mygit.sinfallas.org/getting-started/why-mygit/
+Summary: Most tools in the Git ecosystem solve only **one** slice of the workflow — forge mirroring, multi-repo status, worktree 
+
+# Why `mygit`?
+
+Most tools in the Git ecosystem solve only **one** slice of the workflow — forge mirroring, multi-repo status, worktree isolation, or LLM output compression. **`mygit`** unifies all of them in a **single zero-dependency Python 3.11+ stdlib CLI** with deterministic safety guardrails and strict byte-capped JSON contracts.
+
+## Comparison Against Similar Tools
+
+| Capability | `mygit` (`mygit-cli`) | Gickup | gita / mani / myrepos | RTK (*Rust Token Killer*) | Worktrunk / Paradev |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Multi-forge mirroring** (GitHub, GitLab cloud/self-hosted, Forgejo/Codeberg/Gitea, Bitbucket, `generic-ssh`, `local` bare backups) | **Yes** (fast-forward safe default + `DIVERGED` + protected-branch guard) | Yes (typically `--mirror` force-oriented; daemon cron) | No | No | No |
+| **Multi-repo workspace ops** (`status-all`, `refresh-all`, `up-all`, `workspace clone`) | **Yes** (parallel `--workers`, byte-capped JSON) | Backup-only | **Yes** (visual/YAML focus, no JSON byte caps) | No | No |
+| **Token-efficient AI agent Git views** (`context`, `diff-summary`, `log-compact`, `--quiet-ok`) | **Yes** (Git-native structured minified JSON, skips lockfiles/binaries) | No | No | **Yes** (generic shell proxy across CLI tools) | Partial (`wt ls --json`) |
+| **Parallel AI worktrees** (`wt create --copy-file`, enriched `wt list`, `wt clean --merged`) | **Yes** (with path-traversal & secret-glob blocking) | No | No | No | **Yes** (advanced IDE/hook automation) |
+| **Pre-commit secret/size guardrails & `MYGIT_READ_ONLY=1`** | **Yes** (built-in, exit code `6`) | No | No | No | No |
+| **SemVer release workflow** (`rel plan`, `start`, `notes`, `tag [--push]`) | **Yes** (collision-free ref scan + Conventional Commits) | No | No | No | No |
+| **Zero runtime dependencies & Linux automation** | **Yes** (pure stdlib, Ubuntu PPA + PyPI, `systemd --user` timers) | Go binary (cron daemon) | Python / Go / Perl | Rust binary | Rust / Node |
+
+## Key Concrete Advantages
+
+### Safe Mirroring by Default
+Unlike mirror tools that unconditionally force-push (`git push --mirror`), `mygit mirror sync` pushes clean `refs/heads/*` and `refs/tags/*` (excluding `refs/pull/*` and `refs/merge-requests/*`) using non-forced fast-forward refspecs. History conflicts are classified as `DIVERGED` (exit code `5`), and `safety.protected_branches` stay locked even when `--force` is passed unless `--allow-protected` is explicitly supplied.
+
+### Zero Resident Daemon
+Periodic mirroring uses native non-root Linux `systemd --user` timers (`mygit timer install`) paired with optional `[notifications]` webhooks and heartbeats (`healthchecks.io`, `ntfy`), consuming zero idle RAM.
+
+### Built for Humans and LLMs Without Proxy Magic
+Instead of intercepting arbitrary shell commands or requiring an MCP server, `mygit` gives humans clean terminal views and gives AI agents deterministic minified JSON envelopes, strict `--max-bytes` budgets, non-TTY fail-fast (`GIT_TERMINAL_PROMPT=0`, SSH `BatchMode=yes`), and `MYGIT_READ_ONLY=1` sandboxing out of the box.
+
+---
+
+<!-- Section: Guides | Title: Configuration (config.toml) | URL: https://mygit.sinfallas.org/guides/configuration/ -->
+Source: https://mygit.sinfallas.org/guides/configuration/
+Summary: `mygit` loads its declarative configuration from `~/.config/mygit/config.toml` (overridable via `--config PATH` or `MYGI
+
+# Declarative Configuration (`config.toml`)
+
+`mygit` loads its declarative configuration from `~/.config/mygit/config.toml` (overridable via `--config PATH` or `MYGIT_CONFIG`).
+
+!!! warning "Strict `0600` File Permissions Required"
+    `config.toml` and any referenced `token_file` **must** have owner-only permissions (`chmod 600`). If group or world bits are set (`mode & 0o077 != 0`), `mygit` aborts immediately with exit code `2` before running any Git or network operations.
+
+Generate a ready-to-edit template:
+
+```bash
+mygit init
+```
+
+## Complete Example
+
+```toml
+[defaults]
+workers = 4
+git_timeout_sec = 300
+http_timeout_sec = 30
+# Optional persistent bare cache (omit for isolated temp directories per run)
+# cache_dir = "~/.cache/mygit/mirrors"
+
+[safety]
+read_only = false
+protected_branches = ["main", "master", "production"]
+max_file_size_mb = 10
+block_secret_files = true
+secret_path_globs = [".env", ".env.*", "*.pem", "*.key", "id_rsa", "id_ed25519"]
+
+[worktree]
+# Optional opt-in relative files copied into newly created worktrees
+# (secret globs remain blocked unless --allow-risky is passed)
+# copy_files = ["env.example"]
+
+[release]
+# Optional SemVer release workflow defaults (used by mygit release plan|start|notes|tag)
+# base_branches = ["main", "master", "staging"]
+# remote = "origin"
+# tag_prefix = "v"
+
+[notifications]
+# Optional bounded post-mirror notifications (HTTPS required unless allow_insecure_http = true)
+# heartbeat_url = "https://hc-ping.com/your-uuid"
+# failure_url = "https://hc-ping.com/your-uuid/fail"
+# webhook_url = "https://hooks.example.org/mygit"
+# ntfy_url = "https://ntfy.sh/mygit-sync"
+# on_failure_only = false
+
+[providers.gitlab_home]
+type = "gitlab"
+base_url = "https://git.example.internal"
+git_host = "git.example.internal"
+ssh_port = 22
+namespace = "sinfallas"
+token_env = "MYGIT_GITLAB_HOME_TOKEN"
+
+[providers.github]
+type = "github"
+base_url = "https://api.github.com"
+git_host = "github.com"
+username = "sinfallas"
+token_env = "MYGIT_GITHUB_TOKEN"
+# Optional fallbacks (precedence: token_env -> token_file -> token_cmd)
+# token_file = "~/.config/mygit/github.token"  # must be chmod 0600
+# token_cmd = ["pass", "show", "tokens/github"]
+
+# Additional provider types: forgejo (Codeberg/Gitea), bitbucket, generic-ssh, local
+# [providers.codeberg]
+# type = "forgejo"
+# git_host = "codeberg.org"
+# namespace = "sinfallas"
+# token_env = "MYGIT_CODEBERG_TOKEN"
+#
+# [providers.bitbucket]
+# type = "bitbucket"
+# git_host = "bitbucket.org"
+# namespace = "my-workspace"
+# auth_username = "sinfallas"  # omit to use Bearer token
+# token_env = "MYGIT_BITBUCKET_TOKEN"
+#
+# [providers.nas_backup]
+# type = "local"
+# path = "/mnt/backups/git-mirrors"
+
+[[mirrors]]
+name = "selfhosted-to-github"
+source = "gitlab_home"
+targets = ["github"]
+include_private = true
+include_forks = false
+include_archived = false
+create_missing = true
+prune = false
+force_push = false
+# Optional explicit target repository renames (source_name = "target-slug")
+# rename = { "Legacy.Repo" = "legacy-repo" }
+```
+
+## Token Resolution Precedence
+
+For each API-enabled provider (`github`, `gitlab`, `forgejo`, `bitbucket`), `mygit` resolves tokens in strict order:
+
+1. `token_env` — environment variable name (recommended for CI/local shells)
+2. `token_file` — path to a single-token file (`0600` enforced)
+3. `token_cmd` — argument list executed **without a shell** (timeout `<= 10s`), e.g. `["pass", "show", "tokens/github"]`
+
+Resolved tokens (including Base64 Basic auth payloads for Bitbucket) are automatically redacted from `stdout`, `stderr`, and `--json` output.
+
+## Supported Provider Types
+
+| `type` | Forge / Target | Transport & API |
+| :--- | :--- | :--- |
+| `github` | GitHub / GitHub Enterprise | REST v3 (`Link` pagination) + SSH Git |
+| `gitlab` | GitLab Cloud & self-hosted (including groups/subgroups) | REST v4 (`X-Next-Page`, direct namespace lookup) + SSH Git |
+| `forgejo` | Forgejo, Codeberg, Gitea | REST v1 (`page`/`limit` pagination) + SSH Git |
+| `bitbucket` | Bitbucket Cloud | REST 2.0 (`next` links, Bearer or Basic auth) + SSH Git |
+| `generic-ssh` | Any SSH Git host (supports `--repo <name>` without API listing) | Pure SSH Git (`0` REST calls) |
+| `local` | Local disk / NAS cold-backup bare directory (`path = "..."`) | Local bare Git (`0` HTTP calls) |
+
+## Verifying Configuration
+
+Run `mygit doctor` to check `git`, `ssh-agent` loaded key count, `config.toml` permissions, SSH connectivity, and API authentication per provider:
+
+```bash
+mygit doctor
+mygit doctor --json
+```
+
+---
+
+<!-- Section: Guides | Title: Multi-Forge Mirroring | URL: https://mygit.sinfallas.org/guides/mirroring/ -->
+Source: https://mygit.sinfallas.org/guides/mirroring/
+Summary: `[[mirrors]]` pipelines in `mygit` are completely **direction-agnostic**: mirror from self-hosted GitLab to GitHub, GitH
+
+# Multi-Forge Mirroring & Automation
+
+`[[mirrors]]` pipelines in `mygit` are completely **direction-agnostic**: mirror from self-hosted GitLab to GitHub, GitHub to Codeberg/Forgejo, Bitbucket to a local NAS bare backup, or fan out from one source to multiple targets in parallel.
+
+## Safe Mirroring Lifecycle
+
+1. **Audit drift without writing anything:**
+
+   ```bash
+   mygit mirror status
+   mygit mirror status selfhosted-to-github --repo mygit
+   ```
+
+   Statuses reported per target: `IN_SYNC`, `OUT_OF_DATE`, `MISSING_IN_TARGET`, `EMPTY_SOURCE`, or `ERROR`.
+
+2. **Preview changes safely:**
+
+   ```bash
+   mygit mirror sync --dry-run
+   ```
+
+   When `create_missing = true`, missing target repositories are reported as `WOULD_CREATE` without making API writes.
+
+3. **Execute fast-forward safe sync:**
+
+   ```bash
+   mygit mirror sync
+   mygit mirror sync selfhosted-to-github --workers 4 --quiet-ok
+   ```
+
+## Built-In Safety Invariants
+
+- **Clean refspecs (no PR/MR noise):** Pushes explicit `refs/heads/*:refs/heads/*` and `refs/tags/*:refs/tags/*`, excluding forge-internal `refs/pull/*` and `refs/merge-requests/*`.
+- **Non-forced by default:** Divergent target branches are never overwritten automatically; they are classified as `DIVERGED` (exit code `5`) so you can investigate first.
+- **Protected-branch guard:** Even when `--force` or `force_push = true` is active, overwriting or `--prune` deleting branches listed in `[safety].protected_branches` is blocked with exit code `6` unless `--allow-protected` is explicitly passed.
+- **Lock-free parallel runs:** Each run uses isolated per-run temporary bare directories by default. Pass `--cache-dir` (or `[defaults].cache_dir`) when you want a persistent bare mirror cache.
+- **Transient API resilience:** Automatically retries HTTP `429`, `502`, `503`, and `504` up to 3 attempts with bounded exponential backoff honoring `Retry-After` (`<= 10s`).
+- **Explicit renames & slug normalization:** Supports `rename = { "Legacy.Repo" = "legacy-repo" }` and deterministic GitLab slug normalization.
+
+## Cold Local / NAS Backups & Generic SSH
+
+- **Local bare backup (`type = "local"`):** Initializes missing `<path>/<repo>.git` bare repositories when `create_missing = true` and mirrors directly over the local filesystem (`0` HTTP calls).
+- **Single-repo `generic-ssh`:** Pass `--repo <name>` when mirroring from a plain SSH host that has no REST API catalog.
+
+## Multi-Remote Pushes & Bulk Workspace Cloning
+
+```bash
+# Align local SSH remotes with config.toml (preserves conflicts unless --force)
+mygit remotes sync --dry-run
+mygit remotes sync
+
+# Push current branch (-u if absent) across all configured remotes
+mygit push --all-remotes --quiet-ok
+
+# Retry only remotes that failed in the previous push
+mygit push --retry-failed
+
+# Bulk-clone missing repositories from any API provider concurrently
+mygit workspace clone github --dir ~/src/github --workers 4 --exclude "archive-*"
+```
+
+## Periodic Mirroring Without a Daemon (`systemd --user`)
+
+Schedule unattended mirror runs on Linux using non-root `systemd --user` timers (zero resident daemon RAM):
+
+```bash
+# Install hourly timer for all pipelines (or pass --pipeline NAME)
+mygit timer install --on-calendar hourly
+
+# Check timer and service state
+mygit timer status
+
+# Remove timer units
+mygit timer remove
+```
+
+Combine with `[notifications]` in [Configuration (`config.toml`)](configuration.md) (`heartbeat_url`, `failure_url`, `webhook_url`, `ntfy_url`) for bounded post-sync alerts (`timeout <= 10s`).
+
+---
+
+<!-- Section: Guides | Title: Releases & Worktrees | URL: https://mygit.sinfallas.org/guides/releases-and-worktrees/ -->
+Source: https://mygit.sinfallas.org/guides/releases-and-worktrees/
+Summary: `mygit` includes a local-first SemVer release workflow that prevents version collisions across local branches, remote br
+
+# SemVer Releases & Parallel Worktrees
+
+## SemVer Release Workflow (`mygit rel` / `mygit release`)
+
+`mygit` includes a local-first SemVer release workflow that prevents version collisions across local branches, remote branches, and tags, generates Conventional Commit release notes, and tags cleanly without ever auto-pushing unless requested.
+
+Both `mygit release` and its short alias `mygit rel` are supported.
+
+### 1. Plan the Next Version (Read-Only)
+
+```bash
+mygit rel plan feat        # minor bump -> release/vX.Y.0
+mygit rel plan fix         # patch bump -> bugfix/vX.Y.Z
+mygit rel plan hotfix      # patch bump -> hotfix/vX.Y.Z
+mygit rel plan major       # major bump -> release/vX.0.0
+mygit rel plan patch --step 2 --json
+```
+
+`plan` checks that the working tree is clean on an allowed `[release].base_branches` branch, scans `refs/tags`, `refs/heads`, and `refs/remotes` to skip already-reserved versions (starting cleanly from `v0.0.0` if no tags exist), and warns when the latest tag is not an ancestor of `HEAD`.
+
+### 2. Start a Release Branch (Optional Isolated Worktree)
+
+```bash
+# Create release/vX.Y.Z branch in current checkout
+mygit rel start feat
+
+# Or create it directly in an isolated sibling worktree
+mygit rel start feat --worktree --quiet-ok
+```
+
+`start` persists `branch.<name>.mygit-release-base` and `branch.<name>.mygit-release-type` metadata in local Git config and respects `MYGIT_READ_ONLY=1` (exit code `6`).
+
+### 3. Generate Conventional Commit Notes (Read-Only)
+
+```bash
+mygit rel notes
+mygit rel notes --from v2.3.0 --to HEAD --max-bytes 4096 --json
+```
+
+Groups non-merge Conventional Commits into `Breaking Changes`, `Features`, `Fixes`, `Performance`, `Refactor`, and `Chores` under a strict `--max-bytes` budget. In `--json` mode, duplicate Markdown is omitted by default (pass `--include-markdown` to include it).
+
+### 4. Cut the Release Tag (Local-First)
+
+```bash
+# Local annotated tag (never auto-pushes)
+mygit rel tag --no-edit
+
+# GPG-signed tag with explicit notes file
+mygit rel tag --sign --notes-file RELEASE_NOTES.md
+
+# Tag AND push release branch (-u) + tag in one opt-in step
+mygit rel tag --no-edit --push
+```
+
+!!! warning "Non-TTY Editor Protection"
+    In non-TTY / automated runs, `mygit rel tag` requires `--no-edit` or `--notes-file PATH`; otherwise it aborts immediately with exit code `6` instead of hanging on `GIT_EDITOR`. Tags are always created with `--cleanup=verbatim` and duplicate tags are rejected with exit code `2`.
+
+---
+
+## Parallel Worktrees (`mygit wt`)
+
+Run multiple feature branches or AI coding subagents side-by-side in isolated sibling worktrees without stashing or switching branches in your main checkout.
+
+```bash
+# Create branch (if missing), attach worktree, and seed allowed relative config files
+mygit wt create feat/auth --base main --copy-file env.example
+
+# List all worktrees with branch, short HEAD, dirty state, ahead/behind & file counts
+mygit wt list --json
+
+# Prune orphaned or merged secondary worktrees (skips dirty worktrees safely as DIRTY_SKIPPED)
+mygit wt clean --merged --dry-run
+mygit wt clean --merged
+```
+
+### Worktree File-Seeding Guardrails
+- Relative files configured in `[worktree].copy_files` or passed via `--copy-file` are validated against path traversal (`..`, absolute paths, escaping symlinks -> exit code `2`).
+- Files matching `[safety].secret_path_globs` (such as `.env`, `*.pem`, `*.key`) are blocked with exit code `6` unless `--allow-risky` is explicitly passed.
+- Legacy aliases `wt-list`, `wt-add`, and `wt-rm` remain supported for compatibility.
+
+---
+
+<!-- Section: Reference | Title: Command Reference | URL: https://mygit.sinfallas.org/reference/commands/ -->
+Source: https://mygit.sinfallas.org/reference/commands/
+Summary: Run `mygit <command> --help` for full option details, or `mygit capabilities --command <prefix> --json` for machine-read
+
+# Command Reference
+
+Run `mygit <command> --help` for full option details, or `mygit capabilities --command <prefix> --json` for machine-readable discovery.
+
+## Daily Workflows & Maintenance
+
+| Command | Description |
+| :--- | :--- |
+| `mygit up [msg]` / `up-all [msg]` | Runs `[safety]` checks, commits only when dirty, and pushes `HEAD` by default (`--staged`, `--sign`, `--tags`, `--all-remotes`, `--all-branches`, `--dry-run`, `--allow-risky`, `--quiet-ok`). |
+| `mygit sup [msg]` / `sup-all [msg]` | GPG-signed (`-S`) alias of `up` / `up-all`. |
+| `mygit refresh` / `refresh-all [--workers N]` | Runs `git fetch --all --tags --prune` and `git pull --rebase --autostash` (parallel `--workers` on `refresh-all`, `--dry-run`, `--quiet-ok`). |
+| `mygit unlock` / `unlock-all` | Deletes stale `*.lock` files strictly inside `.git/` (never touches working-tree lockfiles). |
+| `mygit reset-soft` / `reset-hard --yes` | Resets `HEAD~1` (`reset-hard` requires confirmation or `--yes`). |
+| `mygit config First Last email` | Configures Git `user.name` and `user.email` (`--local` optional). |
+| `mygit sconfig <KEY_ID>` | Enables GPG commit signing (`--local` optional). |
+| `mygit init [--force]` | Generates an English `~/.config/mygit/config.toml` template with `0600` permissions. |
+| `mygit doctor` | Inspects `git`, `ssh-agent` loaded keys, `config.toml` permissions, SSH connectivity, and provider API auth (`PASS` / `FAIL` / `SKIPPED`). |
+| `mygit upgrade [--check] [--yes]` | Checks PyPI (`mygit-cli`) over HTTPS and upgrades `uv tool` / `pipx` / `pip` installs safely; refuses to mutate `.deb`/`apt` or source checkouts and prints exact manual commands. |
+
+## SemVer Release Workflow (`mygit release` / `mygit rel`)
+
+| Command | Description |
+| :--- | :--- |
+| `mygit rel plan <type> [--step N] [--no-fetch] [--json]` | Read-only collision-free SemVer calculation (`major\|minor\|patch\|feat\|fix\|hotfix\|rls`, `step >= 1`). |
+| `mygit rel start <type> [--step N] [--worktree] [--no-fetch] [--dry-run] [--quiet-ok] [--json]` | Creates `<prefix>/<tag>` (`release/`, `bugfix/`, `hotfix/`) and persists release metadata; optional isolated `--worktree`. |
+| `mygit rel notes [--from TAG] [--to HEAD] [--max-bytes 4096] [--include-markdown] [--json]` | Read-only Conventional Commits grouping excluding merge commits, bounded to `<= max_bytes`. |
+| `mygit rel tag [--no-edit] [--notes-file PATH] [--sign] [--push] [--dry-run] [--no-fetch] [--quiet-ok] [--json]` | Creates annotated or GPG-signed (`-s`) tag with `--cleanup=verbatim`; pushes branch + tag only when `--push` is explicitly passed. |
+
+## Parallel Worktrees
+
+| Command | Description |
+| :--- | :--- |
+| `mygit wt create <branch> [--base main] [--path auto] [--copy-file PATH] [--allow-risky]` | Creates branch if missing, attaches worktree, and seeds allowed relative files while blocking traversal and secret globs. |
+| `mygit wt clean [--merged] [--dry-run]` | Prunes orphaned or merged secondary worktrees while skipping dirty ones (`DIRTY_SKIPPED`). |
+| `mygit wt list` / `wt-list`, `wt add` / `wt-add`, `wt rm` / `wt-rm` | Lists worktrees with `dirty`/`ahead`/`behind`/`counts` metadata (`--json`) and manages worktree paths. |
+
+## Multi-Remote & Mirroring
+
+| Command | Description |
+| :--- | :--- |
+| `mygit push [--all-remotes \| --remotes a,b] [--all-branches] [--tags] [--retry-failed] [--quiet-ok]` | Pushes `HEAD` (`-u` if absent) by default unless `--all-branches` is passed; tracks failed remotes for `--retry-failed`. |
+| `mygit remotes sync [--providers a,b] [--dry-run] [--force]` | Aligns local SSH remotes with `config.toml` without overwriting conflicts unless `--force` is passed. |
+| `mygit mirror status [pipeline] [--repo X]` | Read-only drift audit (`IN_SYNC`, `OUT_OF_DATE`, `MISSING_IN_TARGET`, `EMPTY_SOURCE`) honoring `rename` and slug normalization. |
+| `mygit mirror sync [pipeline] [--repo X] [--dry-run] [--force] [--prune] [--workers N] [--cache-dir PATH] [--quiet-ok]` | Lock-free isolated bare sync, fast-forward safe `refs/heads/*` + `refs/tags/*`, `DIVERGED` + protected-branch guards, `429`/`5xx` retries, and `[notifications]`. |
+| `mygit workspace clone <provider> [--dir PATH] [--include GLOB] [--exclude GLOB] [--workers N] [--dry-run] [--quiet-ok]` | Bulk-clones missing repositories concurrently from any API provider, skipping existing directories (`SKIPPED_EXISTS`). |
+| `mygit timer install\|status\|remove [--on-calendar hourly] [--pipeline NAME]` | Manages non-root Linux `systemd --user` timers for scheduled `mirror sync`. |
+
+## Token-Efficient AI Agent Views & Flags
+
+| Command / Flag | Description |
+| :--- | :--- |
+| `--json` / `--pretty` | Universal minified JSON envelope omitting empty `errors`/`hints` and deduplicating `data.exit_code`; pass `--pretty` for indented inspection. |
+| `--quiet-ok` | Pass-Quiet / Fail-Verbose output on mutating commands (`up`, `refresh`, `push`, `mirror sync`, `workspace clone`, `release start`, `release tag`). |
+| `mygit context [--recent N] [--with-diff-stat] --json` | Single-call compact repository snapshot (`<= 4 KB`) replacing 5–6 separate `git` commands. |
+| `mygit diff-summary [--base REF] [--staged] [--stat-only] [--max-hunks 5] [--max-bytes 4096] --json` | Per-file `+ins/-del` counts + capped hunk headers excluding lockfiles, snapshots, and binaries under a strict byte cap. |
+| `mygit log-compact [-n 10] [--since REF] [--max-bytes 2048] --json` | Single-line `sha7\|YYYY-MM-DD\|author\|subject` history (lines capped at 140 chars) under a strict byte cap. |
+| `mygit status-all [--only-dirty] [--workers N] [--max-bytes 4096] --json` | Parallel read-only workspace summary across immediate Git subdirectories under a strict byte cap. |
+| `mygit agent-init [--format agents-md\|claude\|cursor] [--write PATH] [--check] --json` | Emits, checks, or idempotently writes a compact (`<= 2 KB`) AI instruction block. |
+| `mygit capabilities [--command PREFIX] --json` | Machine-readable discovery of version, `global_flags`, commands, exit codes, and active `[safety]` policy. |
+
+---
+
+<!-- Section: Reference | Title: Semantic Exit Codes | URL: https://mygit.sinfallas.org/reference/exit-codes/ -->
+Source: https://mygit.sinfallas.org/reference/exit-codes/
+Summary: Every `mygit` subcommand returns a deterministic semantic exit code (mirrored in `exit_code` inside `--json` envelopes) 
+
+# Semantic Exit Codes
+
+Every `mygit` subcommand returns a deterministic semantic exit code (mirrored in `exit_code` inside `--json` envelopes) so shell scripts and AI agents can branch safely without scraping text.
+
+| Code | Meaning | Recommended Action |
+| :---: | :--- | :--- |
+| `0` | Success | Proceed to the next step. |
+| `1` | Generic or unexpected error | Inspect `errors[]` and surface the root cause; do not blindly retry. |
+| `2` | Invalid usage, invalid path, duplicate tag, or insecure `0600` permissions on `config.toml` / `token_file` | Fix flags, paths, or permissions (`chmod 600`); inspect `mygit capabilities --json`. |
+| `4` | Authentication, SSH, network, or forge API failure | Report sanitized error and `hints[]`; check token sources and SSH via `mygit doctor --json`. |
+| `5` | Partial batch failure, `DIVERGED` mirror target, or missing marker in `agent-init --check` | Inspect failing entries in `data` (`results`/`entries`); for `push`, retry with `--retry-failed`; for `DIVERGED`, ask before `--force`. |
+| `6` | Blocked by safety guardrail (`MYGIT_READ_ONLY=1`, secret/oversized file, protected branch, or missing `--yes`/`--no-edit` in non-TTY) | **Stop and report to the user.** Never pass `--allow-risky`, `--allow-protected`, `--force`, or `--yes` without explicit authorization. |
+
+## Non-TTY Fail-Fast Behavior
+
+When `stdin` is not attached to a terminal:
+
+- `mygit` automatically injects `GIT_TERMINAL_PROMPT=0` and SSH `BatchMode=yes` so Git/SSH operations never hang waiting for interactive credentials.
+- Confirmation-guarded actions (`reset-hard`, `upgrade`, interactive `release tag` without `--no-edit`/`--notes-file`) abort cleanly in `<= 1s` with exit code `6`.
+- Exporting `MYGIT_READ_ONLY=1` (or setting `[safety].read_only = true`) blocks every mutating subcommand with exit code `6`.
+
+---
+
+<!-- Section: Reference | Title: Testing & Security | URL: https://mygit.sinfallas.org/reference/testing-security/ -->
+Source: https://mygit.sinfallas.org/reference/testing-security/
+Summary: All linters, static analyzers, security checks, and test suites run locally inside non-root ephemeral offline Docker con
+
+# Testing, Security & License
+
+## Testing Strategy (Local Ephemeral Docker QA)
+
+All linters, static analyzers, security checks, and test suites run locally inside non-root ephemeral offline Docker containers (`--rm --restart=no --network none --cap-drop=ALL --security-opt=no-new-privileges:true`) with zero cloud CI workflows:
+
+- **Lint & SAST (`make qa-lint`):** secret scan, `ruff check`, `ruff format --check`, `mypy --strict`, Radon Grade A cyclomatic complexity (`CC <= 5`) and maintainability index, and `bandit`.
+- **Unit Suite (`make qa-unit`):** `pytest` unit suite enforcing `>= 95%` branch coverage (`coverage.xml`).
+- **Integration Suite (`make qa-integration`):** end-to-end tests using real local bare Git repositories and a local HTTP stub server.
+- **Opt-In Live Smoke (`make qa-live-smoke`):** gated behind `MYGIT_LIVE_TEST=1` against disposable sandbox repositories (never run offline).
+- **Packaging Parity (`./scripts/publish-pypi.sh --build-only`):** offline hardened Docker build of `sdist` + `wheel` with a clean wheel install smoke test.
+- **Documentation Site (`make docs-build`, `make docs-check`, `make docs-serve`):** offline non-root Zensical build with deterministic `llms.txt` / `llms-full.txt` freshness verification and Cloudflare Pages `_headers` validation.
+
+## Security Policy & Controls
+
+### Supported Versions
+
+| Version | Status |
+| :--- | :--- |
+| `2.4.x` | Supported |
+| `2.3.x` / `2.2.x` / `2.0.x` | Maintenance (upgrade to `2.4.x`) |
+| `1.4.x` | Legacy archive (tag `v1.4`) |
+
+### Active Security Controls
+
+- **Credential Hygiene:** API tokens resolve via `token_env -> token_file (0600) -> token_cmd` (argument list, no shell, `10s` timeout), never stored in `.git/config` and always redacted (including Base64 Basic auth credentials) from `stdout`, `stderr`, and JSON outputs.
+- **Transport & Permissions:** `config.toml` and `token_file` enforce `0600`; REST APIs, PyPI upgrade checks, and `[notifications]` require `https://` unless `allow_insecure_http = true` is explicitly configured; Git uses SSH with `BatchMode=yes` in non-interactive runs.
+- **Guardrails:** Pre-commit secret and size scanning, worktree path-traversal and secret-glob blocking, `MYGIT_READ_ONLY=1` read-only enforcement, fast-forward safe mirroring (`DIVERGED` + `protected_branches`), and zero shell invocation (`subprocess.run` argument lists only).
+
+### Reporting Vulnerabilities
+
+Please report security issues privately to the maintainer (`@sinfallas`) prior to public disclosure. See [SECURITY.md](https://github.com/sinfallas/mygit/blob/master/SECURITY.md) and [CHANGELOG.md](https://github.com/sinfallas/mygit/blob/master/CHANGELOG.md) on GitHub.
+
+## License
+
+`mygit` is licensed under the **GNU General Public License v2.0 only (`GPL-2.0-only`)**. See [LICENSE](https://github.com/sinfallas/mygit/blob/master/LICENSE).
+
+---
+
+<!-- Section: AI Agents | Title: AI Coding Agent Playbook | URL: https://mygit.sinfallas.org/ai-agents/playbook/ -->
+Source: https://mygit.sinfallas.org/ai-agents/playbook/
+Summary: This guide is a machine-readable reference so AI coding agents (Claude Code, Codex, Cursor, Antigravity, Gemini CLI, Aid
+
+# AI Coding Agent Playbook
+
+This guide is a machine-readable reference so AI coding agents (Claude Code, Codex, Cursor, Antigravity, Gemini CLI, Aider, or custom orchestrators) can discover and use `mygit` with minimal token overhead and strict safety guardrails.
+
+!!! tip "Plain-Text LLM Endpoints"
+    - Index (`<= 4 KB`): [`https://mygit.sinfallas.org/llms.txt`](https://mygit.sinfallas.org/llms.txt)
+    - Complete Markdown corpus: [`https://mygit.sinfallas.org/llms-full.txt`](https://mygit.sinfallas.org/llms-full.txt)
+
+## 1. Discovery & Automated Installation (`agent-init`)
+
+Verify availability and inspect commands, global flags, exit codes, and active `[safety]` rules (filter with `--command <prefix>` to save ~77% tokens):
+
+```bash
+command -v mygit && mygit capabilities --json
+
+# Inspect a single command family (~987 bytes instead of ~3.7 KB)
+mygit capabilities --command release --json
+```
+
+If `mygit` is missing (always obtain explicit user approval before installing software on a host or sandbox):
+
+- **Ubuntu 24.04 / 26.04 LTS (PPA):** `sudo add-apt-repository -y ppa:sinfallas/stuff && sudo apt update && sudo apt install -y mygit`
+- **PyPI (`uv` / `pipx` — Linux, macOS, Windows, containers):** `uv tool install mygit-cli` or `pipx install mygit-cli` (or ephemeral zero-install: `uvx --from mygit-cli mygit context --json`)
+
+Generate or idempotently install the compact instruction block into `AGENTS.md`, `CLAUDE.md`, or `.cursorrules`:
+
+```bash
+mygit agent-init --format agents-md --write AGENTS.md --json
+mygit agent-init --format claude --write CLAUDE.md --check --json
+```
+
+## 2. Task-to-Command Decision Matrix
+
+Use these commands **with `--json`** instead of verbose raw `git` calls to cut context token usage by ~60–96%:
+
+| Agent Goal | Recommended `mygit` Command | Benefit |
+| :--- | :--- | :--- |
+| Orient in a repository | `mygit context --recent 5 --with-diff-stat --json` | Replaces `status`, `branch`, `remote -v`, `worktree list`, `stash list`, `log -n 5`, and `diff --stat` in **1 call (`<= 4 KB`)**. |
+| Review working-tree or PR changes | `mygit diff-summary --json` (or `--stat-only` / `--staged` / `--base main`) | Returns per-file `+ins/-del`, capped hunk headers (`--max-hunks 5`), and untracked files while skipping lockfiles, snapshots & binaries (**up to -96% vs raw `git diff`**). |
+| Read recent commit history | `mygit log-compact -n 10 --json` (or `--since <ref>`) | Single-line `sha7\|YYYY-MM-DD\|author\|subject` bounded to `<= 2 KB`. |
+| Survey a multi-repo directory | `mygit status-all --only-dirty --workers 4 --json` | Parallel read-only scan across immediate subdirectories bounded to `<= 4 KB`. |
+| Isolate a parallel subagent task | `mygit wt create feat/<task> --base main --copy-file env.example --json` | Creates branch + sibling worktree + seeds safe config files while blocking secret globs. |
+| Monitor active subagent worktrees | `mygit wt list --json` | Returns `path`, `branch`, `head`, `dirty`, `ahead`, `behind`, and `counts` in 1 call. |
+| Clean up merged subagent worktrees | `mygit wt clean --merged --json` | Removes clean merged worktrees; skips dirty ones safely (`DIRTY_SKIPPED`). |
+| Stage-safe commit & push | `mygit up "<msg>" --staged --quiet-ok --json` | Skips `git add -A`, scans staged files for secrets/oversized blobs, pushes `HEAD` only (`-u` if needed), and emits ~90 bytes on OK. |
+| Push to multiple remotes | `mygit push --all-remotes --quiet-ok --json` | Tracks failed remotes for `--retry-failed` with compact OK output. |
+| Audit / sync forge mirrors | `mygit mirror status --json` / `mygit mirror sync --dry-run --json` | Zero-write drift check before syncing; fast-forward safe by default. |
+| Plan or cut a SemVer release | `mygit release plan feat --json`, `mygit release start feat --worktree --quiet-ok --json`, `mygit release notes --json`, `mygit release tag --no-edit --quiet-ok --json` | Collision-free SemVer reservation, byte-capped Conventional Commit notes, and non-TTY-safe verbatim tagging (never auto-pushes unless `--push` is passed). |
+| Check for CLI updates (read-only) | `mygit upgrade --check --json` | Detects installer (`uv-tool`, `pipx`, `pip`, `deb-apt`, `source`) and compares against PyPI without mutating anything. |
+| Sandbox a read-only subagent | `MYGIT_READ_ONLY=1 mygit <cmd> --json` | Guarantees every mutating command aborts immediately with exit code `6` (and disables passive update checks). |
+
+## 3. JSON Envelope Contract
+
+Every subcommand emits a single valid JSON object on `stdout` when `--json` is passed (minified by default; pass `--pretty` for indented output):
+
+```json
+{"schema_version":"1.0","command":"up","ok":true,"exit_code":0,"data":{"status":"ok","failed":0}}
+```
+
+On failure (`ok: false`), `errors` and `hints` are always populated — even when `--quiet-ok` is set (**Pass-Quiet / Fail-Verbose**):
+
+```json
+{"schema_version":"1.0","command":"up","ok":false,"exit_code":6,"data":{"findings":[{"path":".env","reason":"secret_path_glob"}]},"errors":["Pre-commit safety guardrail blocked risky files: .env (secret_path_glob)"],"hints":["Remove or ignore these files, or re-run with --allow-risky."]}
+```
+
+See [Semantic Exit Codes](../reference/exit-codes.md) for the exact action table (`0`, `1`, `2`, `4`, `5`, `6`).
+
+## 4. Recommended Prompt Snippet (`AGENTS.md` / `CLAUDE.md` / `.cursorrules`)
+
+```markdown
+## Git Operations (Token-Efficient CLI via `mygit`)
+- When `mygit` is installed, prefer it over raw `git` commands with `--json` to minimize token consumption:
+  - Repository orientation (replaces `status`, `branch`, `remote`, `stash`, `log`):
+    `mygit context --recent 5 --with-diff-stat --json`
+  - Inspecting changes (skips lockfiles, snapshots & binaries, strict byte cap):
+    `mygit diff-summary --json` (or `--stat-only` / `--staged` / `--base <ref>`)
+  - Compact history:
+    `mygit log-compact -n 10 --json`
+  - Multi-repository workspace overview (read-only):
+    `mygit status-all --only-dirty --workers 4 --json`
+  - Parallel worktree orchestration:
+    `mygit wt create <branch> --base main --json`, `mygit wt list --json`, `mygit wt clean --merged --json`
+  - SemVer release workflow (local-first, never auto-pushes):
+    `mygit release plan feat --json`, `mygit release notes --json`, `mygit release tag --no-edit --quiet-ok --json`
+  - Committing & pushing (Pass-Quiet / Fail-Verbose):
+    `mygit up "<msg>" --staged --quiet-ok --json` or `mygit push --quiet-ok --json`
+- For read-only research or review subagents, export `MYGIT_READ_ONLY=1` so any mutating command fails fast with exit code `6`.
+- Never bypass safety guardrails (`--allow-risky`, `--allow-protected`, `--yes`, `--force`) without explicit user approval.
+```

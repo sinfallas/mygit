@@ -4,6 +4,17 @@ All notable changes to **mygit** are documented in this file (Keep a Changelog /
 
 ## [Unreleased]
 
+### Added
+- **Zensical static documentation site, LLM index & Cloudflare Pages deployer (`REQ-042`–`REQ-048`):**
+  - Added `zensical.toml` (`site_url = "https://mygit.sinfallas.org/"`, `docs_dir = "website/docs"`, isolated from `docs/specs/`) with 11 English documentation pages covering Installation, Quick Start, Why `mygit`, Declarative Configuration, Multi-Forge Mirroring, SemVer Releases & Worktrees, Command Reference, Semantic Exit Codes, Testing & Security, and the AI Coding Agent Playbook.
+  - Added pure-stdlib `scripts/generate-llms-txt.py` (with `--check` drift detection) generating deterministic `website/docs/llms.txt` (`<= 4096` bytes) and `website/docs/llms-full.txt` in `nav` order.
+  - Added hardened non-root Docker build & loopback preview in `docker-compose.docs.yml` (digest-pinned `zensical/zensical`, `network_mode: none` offline build, `127.0.0.1:8000` preview) and `Makefile` targets (`docs-llms`, `docs-build`, `docs-serve`, `docs-check`, `docs-deploy`, `docs-clean`) with zero GitHub Actions workflows.
+  - Added Cloudflare Pages artifacts (`wrangler.toml` targeting project `mygit`, OWASP security headers & UTF-8 `llms*.txt` headers in `website/docs/_headers`), lockfile-frozen non-root `website/deployer/Dockerfile`, and `scripts/deploy-cloudflare.sh` (`--dry-run`, `--preview`, `--production`, `--build-image`, `0600` `.env.cloudflare` permission enforcement).
+
+### Changed
+- Streamlined `README.md` (`<= 160` lines) with canonical `https://mygit.sinfallas.org/` links for GitHub and PyPI, and updated `Homepage` to `https://mygit.sinfallas.org/` in `pyproject.toml` (plus `Documentation`) and `debian/control`.
+- Documented `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` placeholders in `.env.example`, and excluded `site/` in `.gitignore` and `.trivy.yaml`.
+
 ## [2.4.0] - 2026-12-17
 
 ### Added

@@ -1,0 +1,299 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com>
+"""Unit verification for Zensical documentation site, llms.txt, and Cloudflare Pages deploy."""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DOCS_ROOT = REPO_ROOT / "website" / "docs"
+ZENSICAL_TOML = REPO_ROOT / "zensical.toml"
+LLMS_SCRIPT = REPO_ROOT / "scripts" / "generate-llms-txt.py"
+DEPLOY_SCRIPT = REPO_ROOT / "scripts" / "deploy-cloudflare.sh"
+
+_MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
+_FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
+_SECRET_LEAK_RE = re.compile(
+    r"(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
+    r"glpat-[A-Za-z0-9_-]{16,}|pypi-AgE[A-Za-z0-9_-]{16,}|"
+    r"BEGIN [A-Z ]*PRIVATE KEY)"
+)
+
+
+def _load_llms_module() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("generate_llms_txt", LLMS_SCRIPT)
+    assert spec is not None
+    assert spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _iter_nav_value(value: object) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list):
+        return _iter_nav_paths(value)
+    return []
+
+
+def _iter_nav_paths(nav: list[object]) -> list[str]:
+    paths: list[str] = []
+    for item in nav:
+        if isinstance(item, dict):
+            for value in item.values():
+                paths.extend(_iter_nav_value(value))
+    return paths
+
+
+def test_req_042_zensical_config_and_nav_isolation(tmp_path: Path) -> None:
+    """REQ-042: zensical.toml defines canonical URL, isolated docs_dir, theme, and valid nav."""
+    data = tomllib.loads(ZENSICAL_TOML.read_text(encoding="utf-8"))
+    project = data["project"]
+    assert project["site_url"] == "https://mygit.sinfallas.org/"
+    assert project["docs_dir"] == "website/docs"
+    assert project["site_dir"] == "site"
+
+    features = set(project["theme"]["features"])
+    assert {"content.code.copy", "navigation.instant", "search.highlight"} <= features
+    schemes = {p.get("scheme") for p in project["theme"]["palette"] if "scheme" in p}
+    assert {"default", "slate"} <= schemes
+
+    nav_paths = _iter_nav_paths(project["nav"])
+    assert len(nav_paths) >= 11
+    for rel in nav_paths:
+        assert "specs" not in Path(rel).parts
+        assert (DOCS_ROOT / rel).is_file(), f"Missing nav page: {rel}"
+
+    # Verify specs dir stays outside docs_dir
+    specs_dir = (REPO_ROOT / "docs" / "specs").resolve()
+    assert DOCS_ROOT.resolve() not in specs_dir.parents
+
+    # Missing nav target must fail build validation
+    mod = _load_llms_module()
+    broken_cfg = tmp_path / "zensical.toml"
+    (tmp_path / "website" / "docs").mkdir(parents=True)
+    broken_cfg.write_text(
+        '[project]\nsite_name = "x"\nsite_description = "y"\n'
+        'site_url = "https://mygit.sinfallas.org/"\ndocs_dir = "website/docs"\n'
+        'nav = [{ "Missing" = "does-not-exist.md" }]\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(FileNotFoundError):
+        mod.build_outputs(broken_cfg)
+
+
+def test_req_043_generate_llms_txt_deterministic_and_check_mode(tmp_path: Path) -> None:
+    """REQ-043: generate-llms-txt.py emits bounded llms.txt & llms-full.txt and fails --check when stale."""
+    mod = _load_llms_module()
+    assert mod.main(["--config", str(ZENSICAL_TOML), "--check"]) == 0
+
+    llms_txt = (DOCS_ROOT / "llms.txt").read_text(encoding="utf-8")
+    llms_full = (DOCS_ROOT / "llms-full.txt").read_text(encoding="utf-8")
+    assert len(llms_txt.encode("utf-8")) <= 4096
+    assert "https://mygit.sinfallas.org/" in llms_txt
+    assert "https://mygit.sinfallas.org/llms-full.txt" in llms_txt
+    assert "SPEC-MYGIT" not in llms_txt
+    assert "SPEC-MYGIT" not in llms_full
+    assert "docs/specs/" not in llms_full
+
+    # Isolated copy tests write + stale --check failure without mutation
+    sample_docs = tmp_path / "website" / "docs"
+    sample_docs.mkdir(parents=True)
+    (sample_docs / "index.md").write_text("# Demo\n\nHello world.\n", encoding="utf-8")
+    cfg = tmp_path / "zensical.toml"
+    cfg.write_text(
+        '[project]\nsite_name = "mygit"\nsite_description = "Test"\n'
+        'site_url = "https://mygit.sinfallas.org/"\ndocs_dir = "website/docs"\n'
+        'nav = [{ "Home" = "index.md" }]\n',
+        encoding="utf-8",
+    )
+    assert mod.main(["--config", str(cfg), "--check"]) == 1
+    assert not (sample_docs / "llms.txt").exists()
+
+    assert mod.main(["--config", str(cfg)]) == 0
+    assert mod.main(["--config", str(cfg), "--check"]) == 0
+
+    # Mutating source must make --check fail without overwriting llms.txt
+    before = (sample_docs / "llms-full.txt").read_text(encoding="utf-8")
+    (sample_docs / "index.md").write_text("# Demo\n\nUpdated body.\n", encoding="utf-8")
+    assert mod.main(["--config", str(cfg), "--check"]) == 1
+    assert (sample_docs / "llms-full.txt").read_text(encoding="utf-8") == before
+
+
+def test_req_044_readme_streamlined_and_homepage_synced() -> None:
+    """REQ-044: README.md is <= 160 lines with canonical URLs, and Homepage is synced."""
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    lines = readme.splitlines()
+    assert len(lines) <= 160
+    assert "https://mygit.sinfallas.org/" in readme
+    assert "https://mygit.sinfallas.org/llms.txt" in readme
+    assert "https://mygit.sinfallas.org/llms-full.txt" in readme
+    assert "](website/" not in readme
+    assert "](docs/" not in readme
+
+    pyproject = tomllib.loads(
+        (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    urls = pyproject["project"]["urls"]
+    assert urls["Homepage"] == "https://mygit.sinfallas.org/"
+    assert urls["Documentation"] == "https://mygit.sinfallas.org/"
+
+    debian_control = (REPO_ROOT / "debian" / "control").read_text(encoding="utf-8")
+    assert "Homepage: https://mygit.sinfallas.org/" in debian_control
+
+
+def test_req_045_docker_compose_docs_hardening_and_zero_github_actions() -> None:
+    """REQ-045: docker-compose.docs.yml enforces Rule Zero hardening with zero GitHub Actions."""
+    compose = (REPO_ROOT / "docker-compose.docs.yml").read_text(encoding="utf-8")
+    assert "zensical/zensical@sha256:" in compose
+    assert "read_only: true" in compose
+    assert "no-new-privileges:true" in compose
+    assert "- ALL" in compose
+    assert "network_mode: none" in compose
+    assert "127.0.0.1:8000:8000" in compose
+    assert "--strict" in compose
+    assert 'restart: "no"' in compose
+
+    workflows_dir = REPO_ROOT / ".github" / "workflows"
+    assert not workflows_dir.exists() or not any(workflows_dir.iterdir())
+
+    makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+    for target in (
+        "docs-llms:",
+        "docs-build:",
+        "docs-serve:",
+        "docs-check:",
+        "docs-deploy:",
+        "docs-clean:",
+    ):
+        assert target in makefile
+
+
+def test_req_046_site_ignored_and_clean_target() -> None:
+    """REQ-046: site/ is excluded from Git and Trivy, and docs-clean removes site/."""
+    gitignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert "/site/" in gitignore
+
+    trivy = (REPO_ROOT / ".trivy.yaml").read_text(encoding="utf-8")
+    assert "**/site" in trivy
+
+    makefile = (REPO_ROOT / "Makefile").read_text(encoding="utf-8")
+    assert "rm -rf site" in makefile
+
+
+def test_req_047_markdown_links_and_no_spec_or_secret_leaks() -> None:
+    """REQ-047: All internal Markdown links resolve and no specs or secrets leak in public docs."""
+    md_files = sorted(DOCS_ROOT.rglob("*.md"))
+    assert len(md_files) >= 11
+    for md_file in md_files:
+        raw = md_file.read_text(encoding="utf-8")
+        assert "docs/specs/" not in raw, f"Spec path leaked in {md_file}"
+        assert "SPEC-MYGIT-" not in raw, f"Spec ID leaked in {md_file}"
+        assert _SECRET_LEAK_RE.search(raw) is None, (
+            f"Secret pattern leaked in {md_file}"
+        )
+
+        stripped = _FENCE_RE.sub("", raw)
+        for match in _MD_LINK_RE.finditer(stripped):
+            target = match.group(1).strip().split("#", 1)[0]
+            if not target or target.startswith(("http://", "https://", "mailto:")):
+                continue
+            resolved = (md_file.parent / target).resolve()
+            assert DOCS_ROOT.resolve() in resolved.parents, (
+                f"Link escapes docs: {target}"
+            )
+            assert resolved.is_file(), f"Broken relative link '{target}' in {md_file}"
+
+
+def test_req_048_cloudflare_pages_artifacts_and_deploy_script_guardrails(
+    tmp_path: Path,
+) -> None:
+    """REQ-048: Cloudflare Pages config, headers, hardened deployer, and script exit-2 guards."""
+    wrangler = tomllib.loads((REPO_ROOT / "wrangler.toml").read_text(encoding="utf-8"))
+    assert wrangler["name"] == "mygit"
+    assert wrangler["pages_build_output_dir"] == "site"
+
+    headers = (DOCS_ROOT / "_headers").read_text(encoding="utf-8")
+    for expected in (
+        "X-Content-Type-Options: nosniff",
+        "X-Frame-Options: DENY",
+        "Referrer-Policy:",
+        "Permissions-Policy:",
+        "Strict-Transport-Security:",
+        "Content-Security-Policy:",
+        "/llms.txt",
+        "/llms-full.txt",
+        "Content-Type: text/plain; charset=utf-8",
+    ):
+        assert expected in headers
+
+    dockerfile = (REPO_ROOT / "website" / "deployer" / "Dockerfile").read_text(
+        encoding="utf-8"
+    )
+    assert "@sha256:" in dockerfile
+    assert "USER appuser" in dockerfile
+    assert "pnpm install --frozen-lockfile" in dockerfile
+    assert "/app/.wrangler" in dockerfile
+    assert "HEALTHCHECK" in dockerfile
+    assert (REPO_ROOT / "website" / "deployer" / "pnpm-lock.yaml").is_file()
+    assert "ignore-scripts=true" in (
+        REPO_ROOT / "website" / "deployer" / ".npmrc"
+    ).read_text(encoding="utf-8")
+
+    env_example = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
+    assert "CLOUDFLARE_API_TOKEN=" in env_example
+    assert "CLOUDFLARE_ACCOUNT_ID=" in env_example
+
+    # Executable bit (QA-GIT-MODE-01)
+    assert DEPLOY_SCRIPT.stat().st_mode & stat.S_IXUSR
+    assert LLMS_SCRIPT.stat().st_mode & stat.S_IXUSR
+
+    help_res = subprocess.run(
+        [str(DEPLOY_SCRIPT), "--help"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert help_res.returncode == 0
+
+    # Insecure 0644 env file must fail fast with exit code 2 before Docker
+    bad_env = tmp_path / ".env.cloudflare"
+    bad_env.write_text("CLOUDFLARE_API_TOKEN=dummy\n", encoding="utf-8")
+    os.chmod(bad_env, 0o644)
+    perm_res = subprocess.run(
+        [str(DEPLOY_SCRIPT), "--dry-run", "--env-file", str(bad_env)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert perm_res.returncode == 2
+    assert "Insecure permissions" in perm_res.stderr
+
+    # Missing site/ artifacts in isolated copy must fail fast with exit code 2
+    fake_root = tmp_path / "repo"
+    (fake_root / "scripts").mkdir(parents=True)
+    fake_script = fake_root / "scripts" / "deploy-cloudflare.sh"
+    shutil.copy2(DEPLOY_SCRIPT, fake_script)
+    shutil.copy2(REPO_ROOT / "wrangler.toml", fake_root / "wrangler.toml")
+    miss_res = subprocess.run(
+        [str(fake_script), "--dry-run"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert miss_res.returncode == 2
+    assert "missing or empty" in miss_res.stderr

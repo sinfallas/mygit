@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com>
+# Hardened local Zensical documentation builder & loopback preview (Rule Zero).
+
+x-docs-common: &docs-common
+  image: zensical/zensical@sha256:15a49523da2c9c2b306f7aa757ce97dbfab7b7aede0fc157e322a2013c01f75c
+  pull_policy: if_not_present
+  user: "${QA_UID:-1000}:${QA_GID:-1000}"
+  read_only: true
+  mem_limit: 1g
+  cpus: "${QA_CPU_LIMIT:-2.0}"
+  pids_limit: 256
+  restart: "no"
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  tmpfs:
+    - /tmp:size=64M,noexec,nosuid,nodev
+  environment:
+    HOME: /tmp
+    XDG_CACHE_HOME: /tmp/zensical-cache
+    TZ: "${TZ:-UTC}"
+  volumes:
+    - .:/docs
+  working_dir: /docs
+
+services:
+  docs-build:
+    <<: *docs-common
+    hostname: mygit_docs_build
+    network_mode: none
+    command: ["build", "--clean", "--strict"]
+
+  docs-serve:
+    <<: *docs-common
+    hostname: mygit_docs_serve
+    ports:
+      - "127.0.0.1:8000:8000"
+    command: ["serve", "--dev-addr=0.0.0.0:8000"]

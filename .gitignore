@@ -12,6 +12,8 @@ __pycache__/
 .Python
 /build/
 dist/
+/site/
+website/deployer/node_modules/
 *.egg-info/
 .installed.cfg
 *.egg

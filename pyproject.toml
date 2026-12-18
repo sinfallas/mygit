@@ -32,7 +32,8 @@ classifiers = [
 dependencies = []
 
 [project.urls]
-Homepage = "https://sinfallas.org/"
+Homepage = "https://mygit.sinfallas.org/"
+Documentation = "https://mygit.sinfallas.org/"
 Repository = "https://github.com/sinfallas/mygit"
 Issues = "https://github.com/sinfallas/mygit/issues"
 Changelog = "https://github.com/sinfallas/mygit/blob/master/CHANGELOG.md"

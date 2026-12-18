@@ -8,6 +8,7 @@ scan:
     - "**/node_modules"
     - "**/.git"
     - "**/dist"
+    - "**/site"
     - "**/target"
     - "**/graphify-out"
     - "**/vendor"

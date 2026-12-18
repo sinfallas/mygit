@@ -1,6 +1,8 @@
-.PHONY: qa-lint qa-unit qa-integration qa-live-smoke qa-ci certify qa-all clean-cache clean qa-clean
+.PHONY: qa-lint qa-unit qa-integration qa-live-smoke qa-ci certify qa-all clean-cache clean qa-clean \
+	docs-llms docs-build docs-serve docs-check docs-deploy docs-clean
 
 COMPOSE_FILE ?= docker-compose.qa.yml
+DOCS_COMPOSE_FILE ?= docker-compose.docs.yml
 SERVICE_NAME ?= qa-backend
 PROJECT_DIR ?= $(CURDIR)
 QA_UID ?= $(shell id -u)
@@ -52,3 +54,36 @@ clean: clean-cache
 	@if [ -x ./scripts/limpieza.sh ]; then ./scripts/limpieza.sh; fi
 
 qa-clean: clean
+
+docs-llms:
+	@echo "📚 [DOCS] Generating deterministic llms.txt & llms-full.txt..."
+	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" $(SERVICE_NAME) \
+		python3 scripts/generate-llms-txt.py --config zensical.toml
+
+docs-build: docs-llms
+	@echo "🏗️  [DOCS] Building static documentation site offline via Zensical Docker..."
+	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(DOCS_COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" docs-build
+	@if [ -f website/docs/_headers ] && [ ! -f site/_headers ]; then cp website/docs/_headers site/_headers; fi
+	@rm -rf .cache
+
+docs-serve: docs-llms
+	@echo "🌐 [DOCS] Serving live preview at http://127.0.0.1:8000 (Ctrl+C to stop)..."
+	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(DOCS_COMPOSE_FILE)" run --rm --service-ports -u "$(QA_UID):$(QA_GID)" docs-serve
+
+docs-check:
+	@echo "✅ [DOCS] Verifying llms.txt freshness, site/ integrity, and Cloudflare dry-run..."
+	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" $(SERVICE_NAME) bash -euo pipefail -c '\
+		python3 scripts/generate-llms-txt.py --config zensical.toml --check && \
+		for f in site/index.html site/_headers site/llms.txt site/llms-full.txt site/sitemap.xml; do \
+			test -s "$$f" || { echo "Missing or empty docs artifact: $$f" >&2; exit 1; }; \
+		done && \
+		if find site -iname "*spec*" -o -path "site/specs*" | grep -q .; then \
+			echo "Internal specs leaked into site/" >&2; exit 1; \
+		fi'
+	@./scripts/deploy-cloudflare.sh --dry-run
+
+docs-deploy:
+	@./scripts/deploy-cloudflare.sh --production --build
+
+docs-clean:
+	@rm -rf site .cache

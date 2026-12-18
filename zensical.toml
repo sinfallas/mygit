@@ -1,0 +1,122 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com>
+
+[project]
+site_name = "mygit"
+site_description = "Zero-dependency Python 3.11+ stdlib CLI for daily Git workflows, multi-forge mirroring, parallel worktrees, SemVer releases, and token-efficient AI coding agents."
+site_author = "Jesus Palencia"
+site_url = "https://mygit.sinfallas.org/"
+copyright = "Copyright &copy; 2026 Jesus Palencia — Licensed under GPL-2.0-only"
+
+repo_url = "https://github.com/sinfallas/mygit"
+repo_name = "sinfallas/mygit"
+edit_uri = "edit/master/website/docs/"
+
+docs_dir = "website/docs"
+site_dir = "site"
+
+nav = [
+  { "Home" = "index.md" },
+  { "Getting Started" = [
+    { "Installation" = "getting-started/installation.md" },
+    { "Quick Start" = "getting-started/quick-start.md" },
+    { "Why mygit?" = "getting-started/why-mygit.md" },
+  ] },
+  { "Guides" = [
+    { "Configuration (config.toml)" = "guides/configuration.md" },
+    { "Multi-Forge Mirroring" = "guides/mirroring.md" },
+    { "Releases & Worktrees" = "guides/releases-and-worktrees.md" },
+  ] },
+  { "Reference" = [
+    { "Command Reference" = "reference/commands.md" },
+    { "Semantic Exit Codes" = "reference/exit-codes.md" },
+    { "Testing & Security" = "reference/testing-security.md" },
+  ] },
+  { "AI Agents" = [
+    { "AI Coding Agent Playbook" = "ai-agents/playbook.md" },
+  ] },
+]
+
+[project.theme]
+language = "en"
+features = [
+  "content.code.annotate",
+  "content.code.copy",
+  "content.code.select",
+  "content.footnote.tooltips",
+  "content.tabs.link",
+  "content.tooltips",
+  "navigation.footer",
+  "navigation.indexes",
+  "navigation.instant",
+  "navigation.instant.prefetch",
+  "navigation.path",
+  "navigation.sections",
+  "navigation.tabs",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+  "toc.follow",
+]
+
+[project.theme.icon]
+logo = "lucide/git-branch"
+repo = "fontawesome/brands/github"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "teal"
+accent = "deep orange"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "teal"
+accent = "amber"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to system preference"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/github"
+link = "https://github.com/sinfallas/mygit"
+name = "mygit on GitHub"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/python"
+link = "https://pypi.org/project/mygit-cli/"
+name = "mygit-cli on PyPI"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/ubuntu"
+link = "https://launchpad.net/~sinfallas/+archive/ubuntu/stuff"
+name = "mygit on Launchpad PPA"
+
+[project.markdown_extensions]
+abbr = {}
+admonition = {}
+attr_list = {}
+def_list = {}
+footnotes = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+pymdownx.betterem = {}
+pymdownx.details = {}
+pymdownx.highlight.anchor_linenums = true
+pymdownx.highlight.line_spans = "__span"
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}
+pymdownx.keys = {}
+pymdownx.smartsymbols = {}
+pymdownx.superfences = {}
+pymdownx.tabbed.alternate_style = true
+pymdownx.tabbed.combine_header_slug = true
+pymdownx.tasklist.custom_checkbox = true
