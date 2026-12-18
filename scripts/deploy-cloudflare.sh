@@ -207,7 +207,7 @@ validate_site_artifacts
 
 if [ "$DRY_RUN" -eq 1 ]; then
     echo "✅ [DRY-RUN] Cloudflare Pages artifacts verified for project '$PROJECT_NAME' (mode=$MODE, branch=$BRANCH)."
-    echo "Command: docker run --rm --restart=no --read-only --cap-drop=ALL --security-opt=no-new-privileges:true -u $UID_NUM:$GID_NUM --tmpfs /tmp:size=64M,noexec,nosuid,nodev --tmpfs /app/.wrangler:size=64M,mode=1777,noexec,nosuid,nodev -v $SITE_DIR:/site:ro -v $ROOT_DIR/wrangler.toml:/app/wrangler.toml:ro $IMAGE pages deploy /site --project-name $PROJECT_NAME --branch $BRANCH --commit-dirty=true"
+    echo "Command: docker run --rm --restart=no --read-only --cap-drop=ALL --security-opt=no-new-privileges:true -u $UID_NUM:$GID_NUM --tmpfs /tmp:size=64M,noexec,nosuid,nodev --tmpfs /app/.wrangler:size=64M,mode=1777,noexec,nosuid,nodev --tmpfs /app/node_modules/.cache/wrangler:size=64M,mode=1777,noexec,nosuid,nodev -v $SITE_DIR:/site:ro -v $ROOT_DIR/wrangler.toml:/app/wrangler.toml:ro $IMAGE pages deploy /site --project-name $PROJECT_NAME --branch $BRANCH --commit-dirty=true"
     exit 0
 fi
 
@@ -231,6 +231,7 @@ docker run --rm --restart=no --read-only \
     -u "$UID_NUM:$GID_NUM" \
     --tmpfs /tmp:size=64M,noexec,nosuid,nodev \
     --tmpfs /app/.wrangler:size=64M,mode=1777,noexec,nosuid,nodev \
+    --tmpfs /app/node_modules/.cache/wrangler:size=64M,mode=1777,noexec,nosuid,nodev \
     -e HOME=/tmp \
     -e CLOUDFLARE_API_TOKEN \
     -e CLOUDFLARE_ACCOUNT_ID \

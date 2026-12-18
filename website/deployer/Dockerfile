@@ -23,6 +23,7 @@ ENV HOME=/tmp \
     PATH="/app/node_modules/.bin:${PATH}"
 
 RUN pnpm install --frozen-lockfile --prod --store-dir /tmp/pnpm-store \
+    && mkdir -p /app/node_modules/.cache/wrangler \
     && chmod -R a+rX /app/node_modules \
     && rm -rf /tmp/pnpm-store /tmp/.cache
 

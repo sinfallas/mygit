@@ -248,7 +248,11 @@ def test_req_048_cloudflare_pages_artifacts_and_deploy_script_guardrails(
     assert "USER appuser" in dockerfile
     assert "pnpm install --frozen-lockfile" in dockerfile
     assert "/app/.wrangler" in dockerfile
+    assert "/app/node_modules/.cache/wrangler" in dockerfile
     assert "HEALTHCHECK" in dockerfile
+    assert "/app/node_modules/.cache/wrangler" in DEPLOY_SCRIPT.read_text(
+        encoding="utf-8"
+    )
     assert (REPO_ROOT / "website" / "deployer" / "pnpm-lock.yaml").is_file()
     assert "ignore-scripts=true" in (
         REPO_ROOT / "website" / "deployer" / ".npmrc"
