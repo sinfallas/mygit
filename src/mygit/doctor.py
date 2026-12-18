@@ -15,6 +15,7 @@ from mygit.git_runner import run_git
 from mygit.providers import ProviderClient, create_provider_client
 
 DEFAULT_CONFIG_TEMPLATE = """# Declarative mygit v2 configuration (required permissions: 0600)
+# Documentation: https://mygit.sinfallas.org/guides/configuration/
 [defaults]
 workers = 4
 git_timeout_sec = 300

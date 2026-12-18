@@ -155,6 +155,16 @@ def test_req_044_readme_streamlined_and_homepage_synced() -> None:
     debian_control = (REPO_ROOT / "debian" / "control").read_text(encoding="utf-8")
     assert "Homepage: https://mygit.sinfallas.org/" in debian_control
 
+    from mygit.agent_init import build_agent_snippet
+    from mygit.cli_parser import build_parser
+    from mygit.doctor import DEFAULT_CONFIG_TEMPLATE
+
+    assert "https://mygit.sinfallas.org/" in build_parser().format_help()
+    assert (
+        "https://mygit.sinfallas.org/guides/configuration/" in DEFAULT_CONFIG_TEMPLATE
+    )
+    assert "https://mygit.sinfallas.org/llms.txt" in build_agent_snippet("agents-md")
+
 
 def test_req_045_docker_compose_docs_hardening_and_zero_github_actions() -> None:
     """REQ-045: docker-compose.docs.yml enforces Rule Zero hardening with zero GitHub Actions."""

@@ -31,7 +31,8 @@ _SNIPPET_BODY = (
     '- Staged commit & push: `mygit up "<msg>" --staged --quiet-ok --json`\n'
     "- Read-only subagents: export `MYGIT_READ_ONLY=1` to block all mutations.\n"
     "- Guardrails: never bypass safety flags (`--allow-risky`, "
-    "`--allow-protected`, `--yes`, `--force`) without explicit user approval."
+    "`--allow-protected`, `--yes`, `--force`) without explicit user approval.\n"
+    "- Docs / LLM index: https://mygit.sinfallas.org/llms.txt"
 )
 
 

@@ -12,7 +12,7 @@ All notable changes to **mygit** are documented in this file (Keep a Changelog /
   - Added Cloudflare Pages artifacts (`wrangler.toml` targeting project `mygit`, OWASP security headers & UTF-8 `llms*.txt` headers in `website/docs/_headers`), lockfile-frozen non-root `website/deployer/Dockerfile`, and `scripts/deploy-cloudflare.sh` (`--dry-run`, `--preview`, `--production`, `--build-image`, `0600` `.env.cloudflare` permission enforcement).
 
 ### Changed
-- Streamlined `README.md` (`<= 160` lines) with canonical `https://mygit.sinfallas.org/` links for GitHub and PyPI, and updated `Homepage` to `https://mygit.sinfallas.org/` in `pyproject.toml` (plus `Documentation`) and `debian/control`.
+- Streamlined `README.md` (`<= 160` lines) with canonical `https://mygit.sinfallas.org/` links for GitHub and PyPI, updated `Homepage` to `https://mygit.sinfallas.org/` in `pyproject.toml` (plus `Documentation`) and `debian/control`, and added documentation links in `mygit --help`, `mygit init` (`config.toml` template), and `mygit agent-init` (`/llms.txt`).
 - Documented `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` placeholders in `.env.example`, and excluded `site/` in `.gitignore` and `.trivy.yaml`.
 
 ## [2.4.0] - 2026-12-17
