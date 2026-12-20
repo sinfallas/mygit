@@ -23,6 +23,7 @@ _SCRIPT_DIR = Path(__file__).resolve().parent
 if str(_SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPT_DIR))
 
+import cosign_sidecar  # noqa: E402
 import release_readiness_gate as rrg  # noqa: E402
 import track_findings_state as tfs  # noqa: E402
 import verify_diff_coverage as vdc  # noqa: E402
@@ -41,6 +42,7 @@ EXIT_OK = 0
 EXIT_BLOCKED = 30
 EXIT_EVIDENCE_OR_DIVERGENCE = 30
 ATTESTATION_KEY_ENV = "QA11X_ATTESTATION_KEY"
+COSIGN_KEY_ENV = "QA11X_COSIGN_KEY"
 QA_EVIDENCE_REL = ".agents/.qa-evidence.json"
 CERTIFY_STATE_REL = ".agents/.cache/certify_state.json"
 MUTATION_SUMMARY_REL = ".agents/.cache/mutation_summary.json"
@@ -112,6 +114,7 @@ class VerdictInputs:
     expected_tree_sha: str | None
     timestamp: str | None
     report_only: bool = False
+    cosign_key: str | None = None
 
 
 @dataclass(frozen=True)
@@ -980,6 +983,16 @@ def generate_pr_verdict(
         raise VerdictDivergenceError(
             f"Error escribiendo artefactos PR_VERDICT: {exc}"
         ) from exc
+    resolved_cosign_key = inputs.cosign_key or os.environ.get(COSIGN_KEY_ENV) or None
+    if resolved_cosign_key:
+        try:
+            cosign_sidecar.sign_artifact_detached(
+                safe_json, Path(resolved_cosign_key), workspace=workspace_real
+            )
+        except (cosign_sidecar.CosignSidecarError, OSError, ValueError) as exc:
+            raise VerdictDivergenceError(
+                f"Error firmando sidecar Cosign offline: {exc}"
+            ) from exc
     exit_code = (
         EXIT_OK
         if (attestation["verdict"] != VERDICT_BLOCKED or inputs.report_only)
@@ -1013,6 +1026,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Retorna 0 incluso cuando el veredicto es BLOQUEADO (modo informativo).",
     )
+    parser.add_argument(
+        "--cosign-key",
+        default=None,
+        help=(
+            "Ruta externa a clave privada PEM Cosign para emitir sidecar "
+            ".cosign.bundle offline (I1)."
+        ),
+    )
     return parser
 
 
@@ -1030,6 +1051,7 @@ def main(argv: list[str] | None = None) -> int:
         expected_tree_sha=args.expected_tree_sha,
         timestamp=args.timestamp,
         report_only=bool(args.report_only),
+        cosign_key=args.cosign_key,
     )
     try:
         code, attestation, _ = generate_pr_verdict(

@@ -414,6 +414,25 @@ const collectControlTargetRefs = (entry) => {
   return refs;
 };
 
+const BUNDLED_CALM_REQUIREMENT_URL_RE =
+  /^https:\/\/calm\.finos\.org\/(?:release\/[0-9.]+|draft\/[0-9-]+|schemas)\/meta\/[A-Za-z0-9._/-]+\.json$/;
+
+const isAllowedRequirementUrl = (rawUrl) => {
+  if (typeof rawUrl !== "string") return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.includes("\0")) return false;
+  if (/^https?:\/\//i.test(trimmed)) {
+    return !trimmed.includes("..") && BUNDLED_CALM_REQUIREMENT_URL_RE.test(trimmed);
+  }
+  if (path.isAbsolute(trimmed)) return false;
+  const resolved = path.resolve(root, trimmed);
+  const rel = path.relative(root, resolved);
+  if (rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return false;
+  if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) return false;
+  const realRelSchema = path.relative(root, fs.realpathSync(resolved));
+  return !(realRelSchema === ".." || realRelSchema.startsWith(`..${path.sep}`) || path.isAbsolute(realRelSchema));
+};
+
 const controls = doc.controls && typeof doc.controls === "object" && !Array.isArray(doc.controls) ? doc.controls : null;
 if (!controls) {
   if (isUpstream) {
@@ -434,6 +453,16 @@ if (!controls) {
     if (entry && (entry.enabled === false || !entry.description || !Array.isArray(entry.requirements) || entry.requirements.length === 0)) {
       if (!isUpstream || !REQUIRED_CONTROLS.includes(ctrlId)) {
         errors.push(`[INACTIVE_CONTROL] Control inactivo o incompleto: ${ctrlId}`);
+      }
+    }
+    if (entry && Array.isArray(entry.requirements)) {
+      for (const req of entry.requirements) {
+        if (req && typeof req === "object" && typeof req["requirement-url"] === "string" && req["requirement-url"].trim()) {
+          const reqUrl = req["requirement-url"].trim();
+          if (!isAllowedRequirementUrl(reqUrl)) {
+            errors.push(`[UNBUNDLED_REQUIREMENT_URL] Control ${ctrlId} usa requirement-url externo o inexistente (${reqUrl}); usa https://calm.finos.org/release/1.2/meta/control-requirement.json o un JSON Schema local.`);
+          }
+        }
       }
     }
     const targetRefs = collectControlTargetRefs(entry);

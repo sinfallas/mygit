@@ -53,6 +53,9 @@ _BLOCK_END_RE = re.compile(r"^(?:fi|done|esac|else|elif\b|\}|;;|\))(?:[\s;]|$|#)
 _CMD_CLOSE_RE = re.compile(r'^\)"?(?:\s*(?:#.*)?)$')
 _COND_FRAC_RE = re.compile(r"\((\d+)/(\d+)\)")
 _DOCTYPE_RE = re.compile(r"<!DOCTYPE\s+[^[\]<>]+>\s*", re.IGNORECASE)
+_BASH_SHEBANG_RE = re.compile(
+    rb"^#!\s*/(?:usr/bin/env(?:\s+-S)?\s+bash|bin/bash)(?:\s|$)"
+)
 
 
 @dataclass
@@ -72,16 +75,33 @@ class _RepoIndex:
     sq_cache: dict[str, set[int]]
 
 
+def _is_extensionless_bash_script(path: pathlib.Path) -> bool:
+    if "." in path.name or path.is_symlink() or not path.is_file():
+        return False
+    try:
+        with path.open("rb") as fh:
+            head = fh.readline(128)
+    except OSError:
+        return False
+    return bool(_BASH_SHEBANG_RE.match(head))
+
+
 def _iter_dir_shell_files(repo: pathlib.Path, rel_dir: str) -> set[str]:
     pdir = repo if rel_dir == "." else repo / rel_dir
     if not pdir.is_dir():
         return set()
-    return {
+    found = {
         f.relative_to(repo).as_posix()
         for pattern in ("*.sh", "*.bash", "*.sh.example")
         for f in pdir.glob(pattern)
         if f.is_file()
     }
+    found.update(
+        f.relative_to(repo).as_posix()
+        for f in pdir.iterdir()
+        if _is_extensionless_bash_script(f)
+    )
+    return found
 
 
 def _collect_tracked_shell_files(repo: pathlib.Path) -> set[str]:

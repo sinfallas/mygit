@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://qa-11x.tecnoconsultores.net/schemas/sarif-baseline.schema.json",
   "title": "QA-11X Day-1 Brownfield SARIF Baseline (v1.0)",
-  "description": "Formal JSON Schema for .agents/sarif-baseline.json governing temporary brownfield SARIF 2.1.0 finding baselining via partialFingerprints with mandatory TTL <= 90 days, owner/reason accountability, automatic ratchet pruning, and fail-closed prohibition on baselining CRITICAL findings or secret/injection rules (SEC-03, SEC-04, SEC-06, SEC-10).",
+  "description": "Formal JSON Schema for .agents/sarif-baseline.json governing temporary brownfield SARIF 2.1.0 finding baselining via partialFingerprints with mandatory TTL <= 90 days, owner/reason accountability, automatic ratchet pruning, and fail-closed prohibition on baselining CRITICAL findings or secret/injection rules (SEC-03, SEC-04, SEC-06, SEC-10, OPS-SEC-001, gitleaks*, trufflehog*).",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema_version", "entries"],
@@ -47,9 +47,17 @@
           "type": "string",
           "minLength": 1,
           "not": {
-            "enum": ["SEC-03", "SEC-04", "SEC-06", "SEC-10"]
+            "anyOf": [
+              { "enum": ["SEC-03", "SEC-04", "SEC-06", "SEC-10", "OPS-SEC-001"] },
+              {
+                "pattern": "^(?:.*:)?(?:[Gg][Ii][Tt][Ll][Ee][Aa][Kk][Ss]|[Tt][Rr][Uu][Ff][Ff][Ll][Ee][Hh][Oo][Gg])"
+              },
+              {
+                "pattern": "^(?:.*:)?(?:[Ss][Ee][Cc]-(?:03|04|06|10)|[Oo][Pp][Ss]-[Ss][Ee][Cc]-001)$"
+              }
+            ]
           },
-          "description": "Non-empty SARIF rule identifier (SEC-03, SEC-04, SEC-06, and SEC-10 are permanently prohibited)."
+          "description": "Non-empty SARIF rule identifier (SEC-03, SEC-04, SEC-06, SEC-10, OPS-SEC-001, gitleaks*, and trufflehog* are permanently prohibited)."
         },
         "severity": {
           "type": "string",

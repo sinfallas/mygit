@@ -53,6 +53,10 @@ _LAYER_RULES: tuple[tuple[re.Pattern[str], re.Pattern[str], str], ...] = (
 )
 _SRC_ROOT_NAMES = frozenset({"src", "app", "lib", "packages", "apps", "services"})
 _VALID_BOUNDARY_KINDS = frozenset({"layers", "independence", "forbidden"})
+_LAYERS_ALLOWED_KEYS = frozenset({"kind", "root", "layers", "shared"})
+_INDEPENDENCE_ALLOWED_KEYS = frozenset({"kind", "root", "modules", "shared"})
+_FORBIDDEN_ALLOWED_KEYS = frozenset({"kind", "root", "rules"})
+_FORBIDDEN_ITEM_ALLOWED_KEYS = frozenset({"source", "forbidden"})
 
 
 def _detect_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -82,18 +86,11 @@ def _join_root_prefix(root: str, item: str) -> str:
     return f"{clean_root}/{clean_item}" if clean_item else clean_root
 
 
-def _raw_rule_candidates(raw_data: Any) -> list[Any]:
-    if isinstance(raw_data, list):
-        return raw_data
-    if not isinstance(raw_data, dict):
-        raise ValueError("boundaries.json debe ser objeto o arreglo JSON.")
+def _extract_dict_rule_candidates(raw_data: dict[str, Any]) -> list[Any]:
     if "kind" in raw_data:
         return [raw_data]
-    val = (
-        raw_data["rules_sets"]
-        if "rules_sets" in raw_data
-        else raw_data.get("rules")
-    )
+    key = "rules_sets" if "rules_sets" in raw_data else "rules"
+    val = raw_data.get(key)
     if isinstance(val, list):
         return val
     raise ValueError(
@@ -101,16 +98,105 @@ def _raw_rule_candidates(raw_data: Any) -> list[Any]:
     )
 
 
+def _raw_rule_candidates(raw_data: Any) -> list[Any]:
+    if isinstance(raw_data, list):
+        return raw_data
+    if not isinstance(raw_data, dict):
+        raise ValueError("boundaries.json debe ser objeto o arreglo JSON.")
+    return _extract_dict_rule_candidates(raw_data)
+
+
+def _check_allowed_keys(
+    obj: dict[str, Any], allowed: frozenset[str], label: str
+) -> None:
+    extra = sorted(set(obj) - allowed)
+    if extra:
+        raise ValueError(
+            f"Clave(s) legacy o no permitida(s) en {label}: {', '.join(extra)}"
+        )
+
+
+def _is_str_list(val: Any) -> bool:
+    return isinstance(val, list) and all(isinstance(x, str) for x in val)
+
+
+def _has_blank_str(items: list[str]) -> bool:
+    return any(not x.strip() for x in items)
+
+
+def _validate_str_list(val: Any, field: str, label: str) -> list[str]:
+    if not _is_str_list(val):
+        raise ValueError(f"'{field}' debe ser una lista de cadenas en {label}.")
+    return list(val)
+
+
+def _validate_non_empty_str_list(val: Any, field: str, label: str) -> None:
+    items = _validate_str_list(val, field, label)
+    if not items or _has_blank_str(items):
+        raise ValueError(
+            f"'{field}' debe contener al menos una cadena no vacía en {label}."
+        )
+
+
+def _validate_optional_root(item: dict[str, Any], label: str) -> None:
+    if "root" in item and not isinstance(item["root"], str):
+        raise ValueError(f"'root' debe ser cadena en {label}.")
+
+
+def _validate_optional_shared(item: dict[str, Any], label: str) -> None:
+    if "shared" in item:
+        _validate_str_list(item["shared"], "shared", label)
+
+
+def _validate_forbidden_item(entry: Any) -> None:
+    if not isinstance(entry, dict):
+        raise ValueError("Cada elemento de 'forbidden.rules' debe ser un objeto JSON.")
+    _check_allowed_keys(entry, _FORBIDDEN_ITEM_ALLOWED_KEYS, "regla 'forbidden'")
+    src = entry.get("source")
+    if not isinstance(src, str) or not src.strip():
+        raise ValueError(
+            "Regla 'forbidden' requiere 'source' no vacío (no use 'from'/'to')."
+        )
+    _validate_non_empty_str_list(
+        entry.get("forbidden"), "forbidden", "regla 'forbidden'"
+    )
+
+
+def _validate_forbidden_rule(item: dict[str, Any]) -> None:
+    _check_allowed_keys(item, _FORBIDDEN_ALLOWED_KEYS, "bloque 'forbidden'")
+    _validate_optional_root(item, "bloque 'forbidden'")
+    entries = item.get("rules")
+    if not isinstance(entries, list):
+        raise ValueError("Bloque 'forbidden' requiere arreglo 'rules'.")
+    for entry in entries:
+        _validate_forbidden_item(entry)
+
+
+def _validate_layers_or_indep(item: dict[str, Any], kind: str) -> None:
+    allowed = _LAYERS_ALLOWED_KEYS if kind == "layers" else _INDEPENDENCE_ALLOWED_KEYS
+    list_key = "layers" if kind == "layers" else "modules"
+    label = f"bloque '{kind}'"
+    _check_allowed_keys(item, allowed, label)
+    _validate_optional_root(item, label)
+    _validate_optional_shared(item, label)
+    _validate_str_list(item.get(list_key), list_key, label)
+
+
+def _validate_boundary_rule(item: Any) -> dict[str, Any]:
+    if not isinstance(item, dict) or item.get("kind") not in _VALID_BOUNDARY_KINDS:
+        raise ValueError(
+            f"Regla declarativa inválida o 'kind' desconocido: {item!r}"
+        )
+    kind = str(item["kind"])
+    if kind == "forbidden":
+        _validate_forbidden_rule(item)
+    else:
+        _validate_layers_or_indep(item, kind)
+    return item
+
+
 def _extract_rule_list(raw_data: Any) -> list[dict[str, Any]]:
-    candidates = _raw_rule_candidates(raw_data)
-    rules: list[dict[str, Any]] = []
-    for item in candidates:
-        if not isinstance(item, dict) or item.get("kind") not in _VALID_BOUNDARY_KINDS:
-            raise ValueError(
-                f"Regla declarativa inválida o 'kind' desconocido: {item!r}"
-            )
-        rules.append(item)
-    return rules
+    return [_validate_boundary_rule(item) for item in _raw_rule_candidates(raw_data)]
 
 
 def load_boundary_rules(boundaries_path: Path) -> list[dict[str, Any]]:
@@ -439,23 +525,52 @@ def _layer_index(path_str: str, prefixes: list[str]) -> int | None:
     return None
 
 
+def _resolve_scope_node_files(
+    nodes: dict[str, dict[str, Any]], scope: _BoundaryScope
+) -> list[str]:
+    return (
+        scope.prefix_files
+        if scope.prefix_files is not None
+        else _collect_node_files(nodes)
+    )
+
+
+def _non_empty_str_items(rule: dict[str, Any], key: str) -> list[str]:
+    return [str(x) for x in rule.get(key, []) if str(x)]
+
+
+def _extract_shared_prefixes(rule: dict[str, Any]) -> tuple[str, ...]:
+    return tuple(_norm_rel_path(str(x)) for x in rule.get("shared", []) if str(x))
+
+
+def _is_layer_inversion(
+    pair: tuple[str, str], prefixes: list[str]
+) -> tuple[int, int] | None:
+    li = _layer_index(pair[0], prefixes)
+    ti = _layer_index(pair[1], prefixes)
+    if li is None or ti is None or ti >= li:
+        return None
+    return li, ti
+
+
 def _eval_layers_links(
     prefixes: list[str],
     links: list[dict[str, Any]],
     nodes: dict[str, dict[str, Any]],
     graph_label: str,
+    shared_prefixes: tuple[str, ...] = (),
 ) -> list[str]:
     violations: list[str] = []
     for link in links:
         pair = _resolve_non_test_link_files(link, nodes)
-        if pair is None:
+        if pair is None or _is_shared_target(pair[1], shared_prefixes):
             continue
-        li = _layer_index(pair[0], prefixes)
-        ti = _layer_index(pair[1], prefixes)
-        if li is not None and ti is not None and ti < li:
+        inv = _is_layer_inversion(pair, prefixes)
+        if inv is not None:
             violations.append(
                 f"[{graph_label}] Violación de capas "
-                f"({prefixes[li]} -> {prefixes[ti]}): '{pair[0]}' -> '{pair[1]}'"
+                f"({prefixes[inv[0]]} -> {prefixes[inv[1]]}): "
+                f"'{pair[0]}' -> '{pair[1]}'"
             )
     return violations
 
@@ -468,19 +583,16 @@ def _check_layers_rule(
     scope: _BoundaryScope = _BoundaryScope(),
 ) -> list[str]:
     root = str(rule.get("root") or "")
-    layers = [str(x) for x in rule.get("layers", []) if str(x)]
+    layers = _non_empty_str_items(rule, "layers")
     if not layers:
         return [f"[{graph_label}] Regla declarativa 'layers' sin capas definidas."]
     prefixes = [_join_root_prefix(root, layer) for layer in layers]
-    node_files = (
-        scope.prefix_files
-        if scope.prefix_files is not None
-        else _collect_node_files(nodes)
-    )
+    shared = _extract_shared_prefixes(rule)
+    node_files = _resolve_scope_node_files(nodes, scope)
     violations = _verify_prefixes_non_empty(
         prefixes, node_files, graph_label, scope.scope_prefix
     )
-    violations.extend(_eval_layers_links(prefixes, links, nodes, graph_label))
+    violations.extend(_eval_layers_links(prefixes, links, nodes, graph_label, shared))
     return violations
 
 
@@ -588,29 +700,72 @@ def _resolve_forbidden_source_and_target(
     return src_file, (tgt_file, tgt_id, tgt_label)
 
 
+def _expand_forbidden_target(raw: str, root: str) -> list[str]:
+    val = raw.strip()
+    joined = _join_root_prefix(root, val) if root else val
+    return [val, joined] if joined and joined != val else [val]
+
+
+def _build_forbidden_targets(entry: dict[str, Any], root: str) -> list[str]:
+    targets: list[str] = []
+    for raw in entry.get("forbidden", []):
+        targets.extend(_expand_forbidden_target(str(raw), root))
+    return [tok for tok in targets if tok]
+
+
+def _find_forbidden_match(
+    tgt_tokens: tuple[str, str, str], forb_list: list[str]
+) -> str | None:
+    for forb in forb_list:
+        if _matches_forbidden_token(tgt_tokens, forb):
+            return forb
+    return None
+
+
+def _format_forbidden_target(tgt_tokens: tuple[str, str, str]) -> str:
+    return tgt_tokens[0] or tgt_tokens[2] or tgt_tokens[1]
+
+
+def _check_forbidden_link(
+    link: dict[str, Any],
+    nodes: dict[str, dict[str, Any]],
+    src_pref: str,
+    forb_list: list[str],
+) -> tuple[str, str, str] | None:
+    resolved = _resolve_forbidden_source_and_target(link, nodes)
+    if resolved is None or not _matches_prefix(resolved[0], src_pref):
+        return None
+    matched = _find_forbidden_match(resolved[1], forb_list)
+    if matched is None:
+        return None
+    return matched, resolved[0], _format_forbidden_target(resolved[1])
+
+
 def _eval_forbidden_entry(
     entry: dict[str, Any],
     links: list[dict[str, Any]],
     nodes: dict[str, dict[str, Any]],
     graph_label: str,
+    root: str = "",
 ) -> list[str]:
-    src_pref = str(entry.get("source") or "")
-    forb_list = [str(x) for x in entry.get("forbidden", []) if str(x)]
+    src_pref = _join_root_prefix(root, str(entry.get("source") or ""))
+    forb_list = _build_forbidden_targets(entry, root)
     violations: list[str] = []
     for link in links:
-        resolved = _resolve_forbidden_source_and_target(link, nodes)
-        if resolved is None or not _matches_prefix(resolved[0], src_pref):
-            continue
-        matched = next(
-            (f for f in forb_list if _matches_forbidden_token(resolved[1], f)), None
-        )
-        if matched is not None:
-            tgt_disp = resolved[1][0] or resolved[1][2] or resolved[1][1]
+        hit = _check_forbidden_link(link, nodes, src_pref, forb_list)
+        if hit is not None:
+            matched, src_file, tgt_disp = hit
             violations.append(
                 f"[{graph_label}] Dependencia prohibida desde '{src_pref}' hacia "
-                f"'{matched}': '{resolved[0]}' -> '{tgt_disp}'"
+                f"'{matched}': '{src_file}' -> '{tgt_disp}'"
             )
     return violations
+
+
+def _forbidden_source_prefixes(
+    entries: list[dict[str, Any]], root: str
+) -> list[str]:
+    return [_join_root_prefix(root, str(e.get("source") or "")) for e in entries]
 
 
 def _check_forbidden_rule(
@@ -620,11 +775,18 @@ def _check_forbidden_rule(
     graph_label: str,
     scope: _BoundaryScope = _BoundaryScope(),
 ) -> list[str]:
-    _ = scope
-    violations: list[str] = []
-    for entry in rule.get("rules", []):
-        if isinstance(entry, dict):
-            violations.extend(_eval_forbidden_entry(entry, links, nodes, graph_label))
+    root = str(rule.get("root") or "")
+    entries = [e for e in rule.get("rules", []) if isinstance(e, dict)]
+    violations = _verify_prefixes_non_empty(
+        _forbidden_source_prefixes(entries, root),
+        _resolve_scope_node_files(nodes, scope),
+        graph_label,
+        scope.scope_prefix,
+    )
+    for entry in entries:
+        violations.extend(
+            _eval_forbidden_entry(entry, links, nodes, graph_label, root)
+        )
     return violations
 
 

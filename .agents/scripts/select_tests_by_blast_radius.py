@@ -32,9 +32,12 @@ from _budgets import (  # noqa: E402
     is_manifest_tracked_doc,
 )
 from _common import (  # noqa: E402
+    DEFAULT_TOKEN_ECON_LIMIT,
     atomic_write_text,
+    compact_json_dumps,
     git_safe_directory_args,
     reject_duplicate_json_keys,
+    truncate_json_list,
 )
 
 CRITICAL_EXACT: frozenset[str] = frozenset(
@@ -886,7 +889,17 @@ def _resolve_current_branch(workspace: Path, explicit_branch: str | None) -> str
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Selector determinista de suites por radio de impacto AST."
+        description="Selector determinista de suites por radio de impacto AST.",
+        epilog=(
+            "Examples:\n"
+            "  python3 .agents/scripts/select_tests_by_blast_radius.py "
+            "--base-ref main --json\n"
+            "  python3 .agents/scripts/select_tests_by_blast_radius.py "
+            "--emit-mutation-targets --base-ref main "
+            "--write-summary .agents/.cache/mutation_summary.json --json\n\n"
+            "Exit codes: 0=PASS, 2=CLI/path error."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "--event",
@@ -984,6 +997,17 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Timestamp UTC ISO-8601 determinista para --write-summary.",
     )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=DEFAULT_TOKEN_ECON_LIMIT,
+        help="Máximo de elementos en arreglos JSON stdout (defecto: 20; 0=sin límite).",
+    )
+    parser.add_argument(
+        "--full-json",
+        action="store_true",
+        help="Desactiva truncamiento --limit en JSON stdout.",
+    )
     return parser
 
 
@@ -1014,6 +1038,24 @@ def _maybe_write_mutation_summary(
     return True
 
 
+def _bound_mutation_stdout(
+    result: dict[str, Any], *, limit: int, full: bool
+) -> dict[str, Any]:
+    files, f_trunc, f_rem = truncate_json_list(
+        result.get("files", []), limit=limit, full=full
+    )
+    callers, c_trunc, c_rem = truncate_json_list(
+        result.get("direct_callers", []), limit=limit, full=full
+    )
+    out = dict(result)
+    out["files"] = files
+    out["direct_callers"] = callers
+    if f_trunc or c_trunc:
+        out["truncated"] = True
+        out["remaining"] = f_rem + c_rem
+    return out
+
+
 def _emit_mutation_plan_output(args: argparse.Namespace, changed: list[str]) -> int:
     workspace = Path.cwd()
     branch = _resolve_current_branch(workspace, args.branch)
@@ -1028,7 +1070,10 @@ def _emit_mutation_plan_output(args: argparse.Namespace, changed: list[str]) -> 
     if not _maybe_write_mutation_summary(args, result, workspace):
         return 2
     if args.json:
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+        bounded = _bound_mutation_stdout(
+            result, limit=int(args.limit), full=bool(args.full_json)
+        )
+        print(compact_json_dumps(bounded))
     else:
         reasons = ",".join(result["escalation_reasons"]) or "none"
         print(
@@ -1058,7 +1103,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.github_output:
         write_github_outputs(plan, Path(args.github_output))
     if args.json:
-        print(json.dumps(plan, ensure_ascii=False, indent=2))
+        print(compact_json_dumps(plan))
     else:
         active = [key.removeprefix("run_") for key in PRIMARY_SUITES if plan[key]]
         print(

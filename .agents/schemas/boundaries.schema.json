@@ -14,7 +14,7 @@
         "oneOf": [
           {
             "type": "object",
-            "required": ["kind", "root", "layers"],
+            "required": ["kind", "layers"],
             "additionalProperties": false,
             "properties": {
               "kind": { "const": "layers" },
@@ -22,6 +22,10 @@
               "layers": {
                 "type": "array",
                 "minItems": 2,
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "shared": {
+                "type": "array",
                 "items": { "type": "string", "minLength": 1 }
               }
             }
@@ -32,9 +36,14 @@
             "additionalProperties": false,
             "properties": {
               "kind": { "const": "independence" },
+              "root": { "type": "string", "minLength": 1 },
               "modules": {
                 "type": "array",
                 "minItems": 2,
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "shared": {
+                "type": "array",
                 "items": { "type": "string", "minLength": 1 }
               }
             }
@@ -45,6 +54,7 @@
             "additionalProperties": false,
             "properties": {
               "kind": { "const": "forbidden" },
+              "root": { "type": "string", "minLength": 1 },
               "rules": {
                 "type": "array",
                 "minItems": 1,

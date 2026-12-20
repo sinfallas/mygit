@@ -8,7 +8,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 cd "${REPO_ROOT}"
 
-PY_DOCKER_IMAGE="${QA_PYTHON_IMAGE:-sinfallas/base-python-uv:3.15@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653}"
+PY_DOCKER_IMAGE="${QA_PYTHON_IMAGE:-sinfallas/base-python-uv:3.15@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7}"
 QA_DOCKERENV_FILE="${QA11X_DOCKERENV_PATH:-/.dockerenv}"
 
 STRICT_MODE=false
@@ -397,7 +397,7 @@ payload = {
     "attachments": [],
     "labels": [
         {"name": "agent", "value": os.environ.get("QA_AGENT_NAME", "qa-11x-certifier")},
-        {"name": "agent_version", "value": os.environ.get("QA_AGENT_VERSION", "3.22.0")},
+        {"name": "agent_version", "value": os.environ.get("QA_AGENT_VERSION", "3.23.2")},
         {"name": "environment", "value": os.environ.get("QA_ENVIRONMENT", "docker-ephemeral")},
     ],
 }
@@ -1150,10 +1150,34 @@ run_gate 6 "AST Topological Health" \
   "python3 .agents/scripts/verify_topological_health.py" \
   gate_06_ast_topology
 
+gate_07_orm_and_migrations() {
+  if [ "${QA11X_EFFECTIVE_TIER}" = "starter" ]; then
+    printf '⚠️ [SKIPPED] Gate 7 (ORM & PG17 Migrations) omitido en tier starter.\n'
+    return 20
+  fi
+  local orm_rc=0
+  run_validator_gate "${SCRIPT_DIR}/verify_alembic_orm_parity.py" || orm_rc=$?
+  if [ "${orm_rc}" -ne 0 ] && [ "${orm_rc}" -ne 20 ]; then
+    return "${orm_rc}"
+  fi
+  local mig_rc=20
+  if [ -f "${SCRIPT_DIR}/verify_pg_migration_safety.py" ]; then
+    mig_rc=0
+    run_validator_gate "${SCRIPT_DIR}/verify_pg_migration_safety.py" || mig_rc=$?
+    if [ "${mig_rc}" -ne 0 ] && [ "${mig_rc}" -ne 20 ]; then
+      return "${mig_rc}"
+    fi
+  fi
+  if [ "${orm_rc}" -eq 0 ] || [ "${mig_rc}" -eq 0 ]; then
+    return 0
+  fi
+  return 20
+}
+
 run_gate 7 "ORM & Migration Parity" \
-  "Genera la migración de base de datos pendiente (revision <= 32 chars) y re-ejecuta verify_alembic_orm_parity.py." \
-  "python3 .agents/scripts/verify_alembic_orm_parity.py" \
-  run_tier_validator_gate "standard" "${SCRIPT_DIR}/verify_alembic_orm_parity.py"
+  "Genera la migración de base de datos pendiente (revision <= 32 chars) y corrige hallazgos PG17 zero-downtime con verify_alembic_orm_parity.py / verify_pg_migration_safety.py." \
+  "python3 .agents/scripts/verify_alembic_orm_parity.py && python3 .agents/scripts/verify_pg_migration_safety.py" \
+  gate_07_orm_and_migrations
 
 run_gate 8 "Manifest SHA-256 Sync" \
   "Sincroniza manifest.json ejecutando make sync-governance (o python3 .agents/scripts/sync_governance.py)." \
