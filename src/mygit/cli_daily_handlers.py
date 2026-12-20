@@ -24,6 +24,7 @@ from mygit.daily import (
     wt_rm,
 )
 from mygit.errors import ConfigError, ExitCode
+from mygit.human_views import format_batch_human
 from mygit.remotes import (
     PushOptions,
     RemoteSyncOptions,
@@ -65,6 +66,12 @@ def _build_up_options(args: argparse.Namespace, config: AppConfig) -> UpOptions:
     )
 
 
+def _outcome_human_lines(cmd: str, data: dict[str, Any], code: ExitCode) -> list[str]:
+    if cmd.endswith("-all"):
+        return format_batch_human(cmd, data)
+    return [f"{cmd}: {code.name}"]
+
+
 def handle_up(args: argparse.Namespace, config: AppConfig, cwd: Path) -> CommandOutcome:
     """Handle up/up-all/sup/sup-all commands."""
     cmd = str(args.command)
@@ -78,7 +85,10 @@ def handle_up(args: argparse.Namespace, config: AppConfig, cwd: Path) -> Command
     )
     code = ExitCode(int(data.get("exit_code", 0)))
     outcome = CommandOutcome(
-        command=cmd, exit_code=code, data=data, human_lines=[f"{cmd}: {code.name}"]
+        command=cmd,
+        exit_code=code,
+        data=data,
+        human_lines=_outcome_human_lines(cmd, data, code),
     )
     if bool(args.quiet_ok):
         compact = {"status": data.get("status", "ok"), "failed": data.get("failed", 0)}
@@ -110,7 +120,10 @@ def handle_refresh_unlock(
     )
     code = ExitCode(int(data.get("exit_code", 0)))
     outcome = CommandOutcome(
-        command=cmd, exit_code=code, data=data, human_lines=[f"{cmd}: {code.name}"]
+        command=cmd,
+        exit_code=code,
+        data=data,
+        human_lines=_outcome_human_lines(cmd, data, code),
     )
     if bool(getattr(args, "quiet_ok", False)):
         return apply_quiet_ok(outcome, {"status": "ok"}, f"{cmd}: OK")

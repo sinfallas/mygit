@@ -4,13 +4,13 @@
 - **Status:** APPROVED
 - **Origin:** FORWARD
 - **Scope:** `src/mygit/`, `pyproject.toml`
-- **Updated:** 2026-12-17
+- **Updated:** 2026-12-20
 
 ## 1. Requirements (EARS)
 
 - **REQ-001** `[MUST]` (`Ubiquitous`): THE SYSTEM SHALL load provider profiles (`github`, `gitlab`, `generic-ssh`) and `[[mirrors]]` pipelines from `~/.config/mygit/config.toml` (or path from `--config` / `MYGIT_CONFIG`), supporting configurable `base_url`, `git_host`, `ssh_port`, `namespace`/`username`, and arbitrary `source -> targets` direction without hardcoding any source forge. IF the file has invalid TOML syntax, unknown provider references, or group/world permissions (`mode & 0o077 != 0`), THEN THE SYSTEM SHALL abort with exit code `2` before running any network or Git operations.
 - **REQ-002** `[MUST]` (`Ubiquitous`): THE SYSTEM SHALL resolve API tokens per provider with precedence `token_env -> token_file (0600) -> token_cmd (argument list, no shell)` and use SSH for Git transport (`clone`, `fetch`, `push`, `ls-remote`), requiring `https://` for `base_url` unless `allow_insecure_http = true` is explicitly configured, and redacting resolved secrets from `stdout`, `stderr`, and JSON outputs. IF no configured token source yields a token, THEN THE SYSTEM SHALL fail with exit code `4` without leaking any secret value.
-- **REQ-004** `[MUST]` (`Event-driven`): WHEN running `up`, `up-all`, `sup`, `sup-all`, `refresh`, or `refresh-all`, THE SYSTEM SHALL verify the target directory is a valid Git repository and inspect Git status before committing, supporting `--sign`, `--tags`, `--all-remotes`, `--all-branches`, `--staged` (committing only staged changes without `git add -A`), `--dry-run`, and `--quiet-ok`. IF no applicable changes exist during `up`/`sup`, THEN THE SYSTEM SHALL skip committing without aborting the batch; `refresh`/`refresh-all` SHALL run `git fetch --all --tags --prune` followed by `git pull --rebase --autostash`.
+- **REQ-004** `[MUST]` (`Event-driven`): WHEN running `up`, `up-all`, `sup`, `sup-all`, `refresh`, or `refresh-all`, THE SYSTEM SHALL verify the target directory is a valid Git repository and inspect Git status before committing, supporting `--sign`, `--tags`, `--all-remotes`, `--all-branches`, `--staged` (committing only staged changes without `git add -A`), `--dry-run`, and `--quiet-ok`. IF no applicable changes exist during `up`/`sup`, THEN THE SYSTEM SHALL skip committing without aborting the batch; `refresh`/`refresh-all` SHALL run `git fetch --all --tags --prune`, verify `HEAD` is on a branch with an upstream (`@{u}`) before running `git pull --rebase --autostash` (aborting without touching the working tree and emitting actionable `--set-upstream-to` or `origin/HEAD` hints otherwise), and batch commands (`*-all`) SHALL display summary counts (`ok`, `failed`, `skipped`), redacted single-line failure reasons, and hints in human output while propagating `hint` in `data.entries` when present.
 - **REQ-005** `[MUST]` (`Event-driven`): WHEN running `unlock` or `unlock-all`, THE SYSTEM SHALL delete exclusively `*.lock` files inside `.git/` without touching working-tree lockfiles. THE SYSTEM SHALL support `wt-add`, `wt-list`, `wt-rm`, `reset-soft`, `reset-hard` (requiring confirmation or `--yes`), `config`, and `sconfig`.
 - **REQ-006** `[MUST]` (`Event-driven`): WHEN running `mygit push [--all-remotes | --remotes r1,r2] [--all-branches] [--tags] [--dry-run] [--retry-failed] [--quiet-ok]`, THE SYSTEM SHALL push only the current branch (`HEAD`, setting upstream with `-u` if missing) by default unless `--all-branches` is passed, reporting per-remote status (`ok`, `failed`, `skipped`) and duration in milliseconds. IF one or more remotes fail, THEN THE SYSTEM SHALL persist failed remote names for `--retry-failed`, continue remaining remotes, and exit with code `5`.
 - **REQ-007** `[SHOULD]` (`Event-driven`): WHEN running `mygit remotes sync [--providers p1,p2] [--dry-run] [--force]`, THE SYSTEM SHALL align SSH remotes (`git@<host>:<namespace>/<repo>.git` or `ssh://git@<host>:<port>/<namespace>/<repo>.git`) with `config.toml`. IF an existing remote points to a different URL without `--force`, THEN THE SYSTEM SHALL report `conflict` and preserve the existing URL.
@@ -68,44 +68,44 @@
 
 | REQ-ID | Priority | Status | Implementation | Verification Test | Notes |
 | :--- | :---: | :---: | :--- | :--- | :--- |
-| REQ-001 | MUST | PASS | `src/mygit/config.py::load_config` | `tests/unit/test_core.unit.py::test_req_001_loads_valid_agnostic_config` | Agnostic TOML config, strict types & 0600 permissions (O_NOFOLLOW) |
-| REQ-002 | MUST | PASS | `src/mygit/tokens.py::resolve_provider_token` | `tests/unit/test_core.unit.py::test_req_002_token_env_and_redaction` | Token precedence (env/file/cmd), HTTPS & redaction |
+| REQ-001 | MUST | PASS | `src/mygit/config.py:402` | `tests/unit/test_core.unit.py:105` | Agnostic TOML config, strict types & 0600 permissions (O_NOFOLLOW) |
+| REQ-002 | MUST | PASS | `src/mygit/tokens.py:112` | `tests/unit/test_core.unit.py:182` | Token precedence (env/file/cmd), HTTPS & redaction |
 | REQ-003 | MUST | RETIRED | `N/A` | `N/A` | Permanently retired to allow parallel execution |
-| REQ-004 | MUST | PASS | `src/mygit/daily.py::run_up_single` | `tests/unit/test_hardening.unit.py::test_req_004_req_006_head_only_push_all_branches_and_staged_up` | up/sup/refresh, *-all, --staged, --all-branches, --quiet-ok |
-| REQ-005 | MUST | PASS | `src/mygit/daily.py::run_unlock_single` | `tests/unit/test_daily_remotes_doctor.unit.py::test_req_005_unlock_preserves_working_tree_locks_and_maintenance` | .git-scoped unlock, reset & config/sconfig |
-| REQ-006 | MUST | PASS | `src/mygit/remotes.py::push_repository` | `tests/unit/test_hardening.unit.py::test_req_004_req_006_head_only_push_all_branches_and_staged_up` | HEAD-only default push (-u), --all-branches & --retry-failed |
-| REQ-007 | SHOULD | PASS | `src/mygit/remotes.py::sync_local_remotes` | `tests/unit/test_daily_remotes_doctor.unit.py::test_req_007_remotes_sync_conflict_and_force` | SSH remote sync with conflict safety |
-| REQ-008 | MUST | PASS | `src/mygit/providers/github.py::GitHubProvider` | `tests/unit/test_providers_mirror_cli.unit.py::test_req_008_github_gitlab_pagination` | Paginated GitHub & GitLab connectors (same-origin + page cap) |
-| REQ-009 | MUST | PASS | `src/mygit/mirror_audit.py::mirror_status` | `tests/unit/test_providers_mirror_cli.unit.py::test_req_009_010_012_mirror_status_and_sync` | Read-only mirror drift status |
-| REQ-010 | MUST | PASS | `src/mygit/providers/gitlab.py::GitLabProvider` | `tests/unit/test_providers_mirror_cli.unit.py::test_req_009_010_012_mirror_status_and_sync` | Fail-closed target creation & --dry-run |
-| REQ-011 | MUST | PASS | `src/mygit/mirror.py::mirror_sync` | `tests/integration/test_e2e_mirror.int.py::test_e2e_selfhosted_gitlab_to_github_mirror` | Isolated temp bare dir, locked 0700 --cache-dir & clean refspecs |
-| REQ-012 | MUST | PASS | `src/mygit/mirror.py::mirror_sync` | `tests/unit/test_providers_mirror_cli.unit.py::test_req_009_010_012_mirror_status_and_sync` | Fault isolation across batch targets (exit 5) |
-| REQ-013 | MUST | PASS | `src/mygit/doctor.py::init_config_file` | `tests/unit/test_daily_remotes_doctor.unit.py::test_req_013_init_and_doctor` | English init (0600 atomic) & doctor diagnostics (global budget) |
-| REQ-014 | MUST | PASS | `src/mygit/cli.py::run_cli` | `tests/unit/test_providers_mirror_cli.unit.py::test_root_mygit_launcher_executes_cli` | English CLI, pure stdlib package, ./mygit launcher, help <= 2s |
-| REQ-015 | MUST | PASS | `src/mygit/cli.py::run_cli` | `tests/unit/test_core.unit.py::test_req_015_git_runner_non_tty_refs_and_errors` | Semantic exit codes (0,1,2,4,5,6) & no-TTY |
-| REQ-016 | MUST | PASS | `src/mygit/context.py::collect_repo_context` | `tests/unit/test_core.unit.py::test_req_016_context_enriched_compact_and_capabilities` | Enriched compact context <= 4KB & capabilities (--command, global_flags) |
-| REQ-017 | MUST | PASS | `src/mygit/safety.py::enforce_pre_commit_safety` | `tests/unit/test_core.unit.py::test_req_017_safety_guardrails` | Fail-closed secret scan, MYGIT_READ_ONLY & protected branches |
-| REQ-018 | MUST | PASS | `src/mygit/daily.py::wt_create` | `tests/unit/test_daily_remotes_doctor.unit.py::test_req_018_worktrees_create_and_clean` | wt create & wt clean --merged (DIRTY_SKIPPED) |
-| REQ-019 | MUST | PASS | `src/mygit/reporting.py::format_json_envelope` | `tests/unit/test_core.unit.py::test_req_019_json_minified_and_quiet_ok` | Minified JSON (deduped exit_code), --pretty & --quiet-ok |
-| REQ-020 | MUST | PASS | `src/mygit/ai_views.py::collect_diff_summary` | `tests/unit/test_hardening.unit.py::test_req_020_diff_summary_filters_lockfiles_binaries_and_enforces_budget` | diff-summary (--stat-only, --max-hunks, lockfile/snapshot/binary filter & max_bytes) |
-| REQ-021 | MUST | PASS | `src/mygit/ai_views.py::collect_log_compact` | `tests/unit/test_ai_views.unit.py::test_req_021_log_compact_format_since_and_budget` | log-compact pipe format, line cap & max_bytes |
-| REQ-022 | MUST | PASS | `src/mygit/mirror.py::_push_bare_to_target` | `tests/unit/test_hardening.unit.py::test_req_022_mirror_safe_fast_forward_diverged_and_force_guard` | Fast-forward mirror safe default, DIVERGED & --force protected guard |
-| REQ-023 | MUST | PASS | `src/mygit/tokens.py::resolve_provider_token` | `tests/unit/test_hardening.unit.py::test_req_023_token_file_and_token_cmd_precedence` | token_file (0600 O_NOFOLLOW) & token_cmd resolution |
-| REQ-024 | MUST | PASS | `src/mygit/http_client.py::http_json_request` | `tests/unit/test_hardening.unit.py::test_req_024_http_backoff_and_gitlab_slug_mapping` | 429/5xx backoff, byte cap, metadata block, GitLab namespace lookup & slug/rename |
-| REQ-025 | MUST | PASS | `src/mygit/status_views.py::collect_status_all` | `tests/unit/test_hardening.unit.py::test_req_020_req_025_untracked_diff_summary_and_status_all` | Read-only status-all bounded snapshot |
-| REQ-026 | MUST | PASS | `src/mygit/status_views.py::collect_status_all` | `tests/unit/test_v22_integration_cli.unit.py::test_req_026_status_all_parallel_workers_and_ordering` | Parallel bounded --workers (1..32) for status-all & refresh-all |
-| REQ-027 | MUST | PASS | `src/mygit/mirror_audit.py::_audit_single_repo` | `tests/unit/test_v22_integration_cli.unit.py::test_req_027_req_028_generic_ssh_repo_and_local_bare_mirror` | Single-repo --repo support on generic-ssh |
-| REQ-028 | MUST | PASS | `src/mygit/providers/local_bare.py::LocalBareProvider` | `tests/unit/test_providers_v22.unit.py::test_local_bare_create_get_and_list_repos` | Local bare filesystem mirror target (type=local, 0700) |
-| REQ-029 | MUST | PASS | `src/mygit/worktree_ops.py::enrich_worktree_entry` | `tests/unit/test_worktree_v22.unit.py::test_req_029_seed_worktree_files_copies_nested_and_skips_missing` | Enriched wt list & symlink-safe opt-in worktree seeding |
-| REQ-030 | SHOULD | PASS | `src/mygit/notifications.py::dispatch_mirror_notifications` | `tests/unit/test_notifications_agent_init.unit.py::test_notifications_dry_run_skips_http` | Mirror sync notifications & heartbeats |
-| REQ-031 | MUST | PASS | `src/mygit/providers/forgejo.py::ForgejoProvider` | `tests/unit/test_providers_v22.unit.py::test_forgejo_create_repo_org_success_and_404_fails_closed` | Forgejo / Gitea / Codeberg REST v1 connector (fail-closed org) |
-| REQ-032 | MUST | PASS | `src/mygit/providers/bitbucket.py::BitbucketProvider` | `tests/unit/test_providers_v22.unit.py::test_bitbucket_create_repo` | Bitbucket Cloud REST 2.0 connector (same-origin pagination) |
-| REQ-033 | SHOULD | PASS | `src/mygit/agent_init.py::run_agent_init` | `tests/unit/test_notifications_agent_init.unit.py::test_agent_init_write_check_and_idempotency` | AI agent snippet generator & atomic idempotent agent-init |
-| REQ-034 | MUST | PASS | `src/mygit/workspace.py::clone_provider_workspace` | `tests/unit/test_workspace_timer.unit.py::test_workspace_clone_redacts_failure_details` | Parallel workspace clone from API provider |
-| REQ-035 | SHOULD | PASS | `src/mygit/timer.py::timer_install` | `tests/unit/test_workspace_timer.unit.py::test_timer_install_fallbacks_when_systemctl_unavailable` | Non-root systemd --user timer management (exit 5 on systemctl failure) |
-| REQ-036 | MUST | PASS | `src/mygit/release.py::plan_release` | `tests/unit/test_release_engine.unit.py::test_req_036_release_plan_and_start` | SemVer release plan & start with reservation skipping, --worktree & --quiet-ok |
-| REQ-037 | MUST | PASS | `src/mygit/release.py::create_release_tag` | `tests/unit/test_release_engine.unit.py::test_req_037_release_tag_notes_and_signing` | Compact Conventional Commit notes & non-TTY-safe verbatim tag (--quiet-ok) |
-| REQ-038 | SHOULD | PASS | `src/mygit/doctor.py::_check_ssh_agent` | `tests/unit/test_release_cli_doctor.unit.py::test_req_038_doctor_ssh_agent_check` | Read-only ssh-agent diagnostic check in doctor |
-| REQ-039 | SHOULD | PASS | `src/mygit/human_views.py::format_context_human` | `tests/unit/test_v24_human_upgrade.unit.py::test_req_039_human_views_and_help_grouping` | Human-readable status-all/diff-summary/context output & grouped --help |
-| REQ-040 | SHOULD | PASS | `src/mygit/release.py::create_release_tag` | `tests/unit/test_v24_human_upgrade.unit.py::test_req_040_rel_alias_and_release_tag_push` | Short 'rel' alias and opt-in 'release tag --push' |
-| REQ-041 | MUST | PASS | `src/mygit/upgrade.py::run_upgrade` | `tests/unit/test_v24_human_upgrade.unit.py::test_req_041_upgrade_detection_and_confirmation` | Safe PyPI 'mygit upgrade' with installer detection & cached 24h TTY notice |
+| REQ-004 | MUST | PASS | `src/mygit/daily.py:95` | `tests/unit/test_batch_refresh_upstream.unit.py:151` | up/sup/refresh, *-all human failure summary, upstream pre-check + hint propagation |
+| REQ-005 | MUST | PASS | `src/mygit/daily.py:119` | `tests/unit/test_daily_remotes_doctor.unit.py:79` | .git-scoped unlock, reset & config/sconfig |
+| REQ-006 | MUST | PASS | `src/mygit/remotes.py:198` | `tests/unit/test_hardening.unit.py:321` | HEAD-only default push (-u), --all-branches & --retry-failed |
+| REQ-007 | SHOULD | PASS | `src/mygit/remotes.py:280` | `tests/unit/test_daily_remotes_doctor.unit.py:185` | SSH remote sync with conflict safety |
+| REQ-008 | MUST | PASS | `src/mygit/providers/github.py:24` | `tests/unit/test_providers_mirror_cli.unit.py:188` | Paginated GitHub & GitLab connectors (same-origin + page cap) |
+| REQ-009 | MUST | PASS | `src/mygit/mirror_audit.py:221` | `tests/unit/test_providers_mirror_cli.unit.py:373` | Read-only mirror drift status |
+| REQ-010 | MUST | PASS | `src/mygit/providers/gitlab.py:27` | `tests/unit/test_providers_mirror_cli.unit.py:373` | Fail-closed target creation & --dry-run |
+| REQ-011 | MUST | PASS | `src/mygit/mirror.py:407` | `tests/integration/test_e2e_mirror.int.py:90` | Isolated temp bare dir, locked 0700 --cache-dir & clean refspecs |
+| REQ-012 | MUST | PASS | `src/mygit/mirror.py:407` | `tests/unit/test_providers_mirror_cli.unit.py:373` | Fault isolation across batch targets (exit 5) |
+| REQ-013 | MUST | PASS | `src/mygit/doctor.py:86` | `tests/unit/test_daily_remotes_doctor.unit.py:229` | English init (0600 atomic) & doctor diagnostics (global budget) |
+| REQ-014 | MUST | PASS | `src/mygit/cli.py:290` | `tests/unit/test_providers_mirror_cli.unit.py:466` | English CLI, pure stdlib package, ./mygit launcher, help <= 2s |
+| REQ-015 | MUST | PASS | `src/mygit/cli.py:290` | `tests/unit/test_core.unit.py:223` | Semantic exit codes (0,1,2,4,5,6) & no-TTY |
+| REQ-016 | MUST | PASS | `src/mygit/context.py:305` | `tests/unit/test_core.unit.py:368` | Enriched compact context <= 4KB & capabilities (--command, global_flags) |
+| REQ-017 | MUST | PASS | `src/mygit/safety.py:183` | `tests/unit/test_core.unit.py:277` | Fail-closed secret scan, MYGIT_READ_ONLY & protected branches |
+| REQ-018 | MUST | PASS | `src/mygit/daily.py:207` | `tests/unit/test_daily_remotes_doctor.unit.py:123` | wt create & wt clean --merged (DIRTY_SKIPPED) |
+| REQ-019 | MUST | PASS | `src/mygit/reporting.py:113` | `tests/unit/test_core.unit.py:319` | Minified JSON (deduped exit_code), --pretty & --quiet-ok |
+| REQ-020 | MUST | PASS | `src/mygit/ai_views.py:265` | `tests/unit/test_hardening.unit.py:361` | diff-summary (--stat-only, --max-hunks, lockfile/snapshot/binary filter & max_bytes) |
+| REQ-021 | MUST | PASS | `src/mygit/ai_views.py:312` | `tests/unit/test_ai_views.unit.py:107` | log-compact pipe format, line cap & max_bytes |
+| REQ-022 | MUST | PASS | `src/mygit/mirror.py:226` | `tests/unit/test_hardening.unit.py:235` | Fast-forward mirror safe default, DIVERGED & --force protected guard |
+| REQ-023 | MUST | PASS | `src/mygit/tokens.py:112` | `tests/unit/test_hardening.unit.py:43` | token_file (0600 O_NOFOLLOW) & token_cmd resolution |
+| REQ-024 | MUST | PASS | `src/mygit/http_client.py:211` | `tests/unit/test_hardening.unit.py:163` | 429/5xx backoff, byte cap, metadata block, GitLab namespace lookup & slug/rename |
+| REQ-025 | MUST | PASS | `src/mygit/status_views.py:125` | `tests/unit/test_hardening.unit.py:361` | Read-only status-all bounded snapshot |
+| REQ-026 | MUST | PASS | `src/mygit/status_views.py:125` | `tests/unit/test_v22_integration_cli.unit.py:37` | Parallel bounded --workers (1..32) for status-all & refresh-all |
+| REQ-027 | MUST | PASS | `src/mygit/mirror_audit.py:158` | `tests/unit/test_v22_integration_cli.unit.py:76` | Single-repo --repo support on generic-ssh |
+| REQ-028 | MUST | PASS | `src/mygit/providers/local_bare.py:51` | `tests/unit/test_providers_v22.unit.py:155` | Local bare filesystem mirror target (type=local, 0700) |
+| REQ-029 | MUST | PASS | `src/mygit/worktree_ops.py:55` | `tests/unit/test_worktree_v22.unit.py:145` | Enriched wt list & symlink-safe opt-in worktree seeding |
+| REQ-030 | SHOULD | PASS | `src/mygit/notifications.py:104` | `tests/unit/test_notifications_agent_init.unit.py:62` | Mirror sync notifications & heartbeats |
+| REQ-031 | MUST | PASS | `src/mygit/providers/forgejo.py:42` | `tests/unit/test_providers_v22.unit.py:365` | Forgejo / Gitea / Codeberg REST v1 connector (fail-closed org) |
+| REQ-032 | MUST | PASS | `src/mygit/providers/bitbucket.py:72` | `tests/unit/test_providers_v22.unit.py:589` | Bitbucket Cloud REST 2.0 connector (same-origin pagination) |
+| REQ-033 | SHOULD | PASS | `src/mygit/agent_init.py:108` | `tests/unit/test_notifications_agent_init.unit.py:295` | AI agent snippet generator & atomic idempotent agent-init |
+| REQ-034 | MUST | PASS | `src/mygit/workspace.py:178` | `tests/unit/test_workspace_timer.unit.py:285` | Parallel workspace clone from API provider |
+| REQ-035 | SHOULD | PASS | `src/mygit/timer.py:155` | `tests/unit/test_workspace_timer.unit.py:464` | Non-root systemd --user timer management (exit 5 on systemctl failure) |
+| REQ-036 | MUST | PASS | `src/mygit/release.py:172` | `tests/unit/test_release_engine.unit.py:101` | SemVer release plan & start with reservation skipping, --worktree & --quiet-ok |
+| REQ-037 | MUST | PASS | `src/mygit/release.py:441` | `tests/unit/test_release_engine.unit.py:277` | Compact Conventional Commit notes & non-TTY-safe verbatim tag (--quiet-ok) |
+| REQ-038 | SHOULD | PASS | `src/mygit/doctor.py:134` | `tests/unit/test_release_cli_doctor.unit.py:210` | Read-only ssh-agent diagnostic check in doctor |
+| REQ-039 | SHOULD | PASS | `src/mygit/human_views.py:30` | `tests/unit/test_v24_human_upgrade.unit.py:65` | Human-readable status-all/diff-summary/context output & grouped --help |
+| REQ-040 | SHOULD | PASS | `src/mygit/release.py:441` | `tests/unit/test_v24_human_upgrade.unit.py:156` | Short 'rel' alias and opt-in 'release tag --push' |
+| REQ-041 | MUST | PASS | `src/mygit/upgrade.py:230` | `tests/unit/test_v24_human_upgrade.unit.py:235` | Safe PyPI 'mygit upgrade' with installer detection & cached 24h TTY notice |

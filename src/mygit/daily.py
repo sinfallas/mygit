@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from mygit.config import SafetyConfig
-from mygit.errors import ConfigError, ExitCode, MyGitError
-from mygit.fs_safety import validate_workers
+from mygit.daily_refresh import (
+    run_batch_subdirs as run_batch_subdirs,
+)
+from mygit.daily_refresh import (
+    run_refresh_single as run_refresh_single,
+)
+from mygit.errors import ConfigError, ExitCode
 from mygit.git_runner import (
     GitRunOptions,
     is_git_repo,
@@ -109,30 +112,6 @@ def run_up_single(
     return _commit_and_push_up(repo, options)
 
 
-def run_refresh_single(
-    repo: Path, *, dry_run: bool = False, timeout_sec: int = 300
-) -> dict[str, Any]:
-    """Run fetch --all --tags --prune followed by pull --rebase --autostash (REQ-004)."""
-    if not is_git_repo(repo):
-        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
-    if dry_run:
-        return {
-            "repo": str(repo.resolve()),
-            "status": "would_refresh",
-            "exit_code": int(ExitCode.OK),
-        }
-    opts = GitRunOptions(cwd=repo, timeout_sec=timeout_sec)
-    run_git_checked(["fetch", "--all", "--tags", "--prune"], opts)
-    run_git_checked(["pull", "--rebase", "--autostash"], opts)
-    status_res = run_git_checked(["status", "-s"], opts)
-    return {
-        "repo": str(repo.resolve()),
-        "status": "ok",
-        "short_status": status_res.stdout.splitlines(),
-        "exit_code": int(ExitCode.OK),
-    }
-
-
 def _list_git_lock_files(git_dir: Path) -> list[Path]:
     return sorted(p for p in git_dir.rglob("*.lock") if p.is_file())
 
@@ -152,74 +131,6 @@ def run_unlock_single(repo: Path, *, dry_run: bool = False) -> dict[str, Any]:
         "status": "would_unlock" if dry_run else "ok",
         "locks": removed,
         "exit_code": int(ExitCode.OK),
-    }
-
-
-def _run_batch_child(
-    child: Path, handler: Callable[[Path], dict[str, Any]]
-) -> tuple[dict[str, Any], bool]:
-    if not is_git_repo(child):
-        return {"repo": str(child.resolve()), "status": "skipped_non_git"}, False
-    try:
-        res = handler(child)
-        return res, int(res.get("exit_code", 0)) != 0
-    except MyGitError as exc:
-        row = {
-            "repo": str(child.resolve()),
-            "status": "failed",
-            "error": exc.message,
-            "exit_code": int(exc.code),
-        }
-        return row, True
-
-
-def _exec_batch_children(
-    subdirs: list[Path],
-    handler: Callable[[Path], dict[str, Any]],
-    workers: int,
-) -> list[tuple[dict[str, Any], bool]]:
-    bounded = validate_workers(workers)
-    if bounded > 1 and len(subdirs) > 1:
-        with ThreadPoolExecutor(max_workers=bounded) as pool:
-            return list(
-                pool.map(lambda child: _run_batch_child(child, handler), subdirs)
-            )
-    return [_run_batch_child(child, handler) for child in subdirs]
-
-
-def _list_child_dirs(parent: Path) -> list[Path]:
-    return sorted(p for p in parent.iterdir() if p.is_dir())
-
-
-def _tally_batch_pairs(
-    pairs: list[tuple[dict[str, Any], bool]],
-) -> tuple[list[dict[str, Any]], int]:
-    entries: list[dict[str, Any]] = []
-    failed = 0
-    for row, did_fail in pairs:
-        entries.append(row)
-        failed += int(did_fail)
-    return entries, failed
-
-
-def run_batch_subdirs(
-    parent: Path,
-    handler: Callable[[Path], dict[str, Any]],
-    *,
-    workers: int = 1,
-) -> dict[str, Any]:
-    """Iterate Git subdirectories isolating per-repo failures (REQ-004, REQ-026)."""
-    if workers < 1:
-        raise ConfigError("workers must be >= 1.")
-    pairs = _exec_batch_children(_list_child_dirs(parent), handler, workers)
-    entries, failed = _tally_batch_pairs(pairs)
-    code = ExitCode.PARTIAL_FAILURE if failed else ExitCode.OK
-    return {
-        "parent": str(parent.resolve()),
-        "entries": entries,
-        "total": len(entries),
-        "failed": failed,
-        "exit_code": int(code),
     }
 
 
