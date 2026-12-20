@@ -4,6 +4,12 @@ All notable changes to **mygit** are documented in this file (Keep a Changelog /
 
 ## [Unreleased]
 
+## [2.5.1] - 2026-12-20
+
+### Fixed
+- Surfaced per-repository failure summaries (`<cmd>: <CODE> (ok=<n>, failed=<n>, skipped=<n>)`), collapsed redacted error lines (including nested `push_failed` remote errors), and actionable `Hint:` lines in human output for batch commands (`refresh-all`, `unlock-all`, `up-all`, `sup-all`), while keeping `--quiet-ok` compact on `OK` and preserving full details on failure and JSON v1.0 compatibility (`REQ-004`).
+- Added an upstream and detached-`HEAD` pre-check in `run_refresh_single` before `git pull --rebase --autostash` so repositories without tracking abort cleanly without touching the working tree or triggering `autostash`, returning actionable hints (`git branch --set-upstream-to=...` when a remote-tracking branch exists or `origin/HEAD` guidance otherwise) and propagating `MyGitError.hint` inside batch `entries` (`REQ-004`).
+
 ### Changed
 - Consolidated bilingual EN/ES web documentation into the unified `docs-11x` portal (`https://docs-11x.tecnoconsultores.net/mygit/` and `https://docs-11x.tecnoconsultores.net/es/mygit/`, with Cloudflare `301` redirects from `mygit.sinfallas.org`).
 - Updated canonical documentation and `/llms.txt` links across `README.md`, `pyproject.toml`, `debian/control`, `mygit --help`, `mygit init` (`config.toml` template), and `mygit agent-init` (`REQ-044`).
@@ -24,6 +30,10 @@ All notable changes to **mygit** are documented in this file (Keep a Changelog /
   - Added hardened non-root Docker build & loopback preview in `docker-compose.docs.yml` (digest-pinned `zensical/zensical`, `network_mode: none` offline build, `127.0.0.1:8000` preview) and `Makefile` targets (`docs-llms`, `docs-build`, `docs-serve`, `docs-check`, `docs-deploy`, `docs-clean`) with zero GitHub Actions workflows.
   - Added Cloudflare Pages artifacts (`wrangler.toml` targeting project `mygit`, OWASP security headers & UTF-8 `llms*.txt` headers in `website/docs/_headers`), lockfile-frozen non-root `website/deployer/Dockerfile`, and `scripts/deploy-cloudflare.sh` (`--dry-run`, `--preview`, `--production`, `--build-image`, `0600` `.env.cloudflare` permission enforcement).
   - Tuned Zensical docs for `100/100/100/100` PageSpeed Insights (Mobile & Desktop): disabled external webfont swaps (`font = false` + zero-CLS system font stack), added WCAG AA/AAA link contrast tokens (`website/docs/stylesheets/extra.css`), disabled empty code-line anchors (`anchor_linenums = false`), added static `website/overrides/partials/source.html` eliminating rate-limited `api.github.com` client fetches, and allowed Cloudflare Web Analytics beacon in `_headers` CSP.
+
+### Fixed
+- Surfaced per-repository failure summaries (`<cmd>: <CODE> (ok=<n>, failed=<n>, skipped=<n>)`), collapsed redacted error lines (including nested `push_failed` remote errors), and actionable `Hint:` lines in human output for batch commands (`refresh-all`, `unlock-all`, `up-all`, `sup-all`), while keeping `--quiet-ok` compact on `OK` and preserving full details on failure and JSON v1.0 compatibility (`REQ-004`).
+- Added an upstream and detached-`HEAD` pre-check in `run_refresh_single` before `git pull --rebase --autostash` so repositories without tracking abort cleanly without touching the working tree or triggering `autostash`, returning actionable hints (`git branch --set-upstream-to=...` when a remote-tracking branch exists or `origin/HEAD` guidance otherwise) and propagating `MyGitError.hint` inside batch `entries` (`REQ-004`).
 
 ### Changed
 - Expanded both English (`website/docs/guides/configuration.md`) and Spanish (`website/docs-es/guides/configuration.md`) configuration documentation with complete section-by-section tables (types, defaults, validation constraints, and behavior) for `[defaults]`, `[safety]`, `[worktree]`, `[release]`, `[notifications]`, `[providers.*]`, `[[mirrors]]`, and all environment variables, including minimal `0600` setup instructions for tuning `git_timeout_sec` on repositories with long `pre-push` hooks, and aligned CLI flags and timeout guidance across Quick Start, Mirroring, Releases & Worktrees, Command Reference, Exit Codes, and AI Agent Playbook.

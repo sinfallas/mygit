@@ -1,3 +1,18 @@
+mygit (2.5.1-1) unstable; urgency=medium
+
+  * Surface per-repository failure counts, single-line redacted error summaries
+    (including nested push_failed remote errors), and actionable hints in human
+    output for batch commands (refresh-all, unlock-all, up-all, sup-all) while
+    preserving --quiet-ok and JSON v1.0 compatibility.
+  * Add upstream and detached-HEAD pre-check in run_refresh_single before
+    git pull --rebase --autostash so repos without tracking abort cleanly
+    without modifying the working tree or triggering autostash, and propagate
+    MyGitError.hint in batch entries.
+  * Consolidate bilingual documentation URLs to docs-11x and retire standalone
+    Zensical/Cloudflare Pages build files.
+
+ -- Jesus Palencia <sinfallas@gmail.com>  Sun, 20 Dec 2026 23:20:51 +0000
+
 mygit (2.5.0-1) unstable; urgency=medium
 
   * Harden config parsing, HTTP pagination (same-origin + link-local metadata
