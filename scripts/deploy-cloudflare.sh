@@ -100,27 +100,32 @@ check_env_permissions() {
     fi
 }
 
+strip_env_value() {
+    local val="$1"
+    val="${val%$'\r'}"
+    val="${val%% #*}"
+    val="${val%"${val##*[![:space:]]}"}"
+    val="${val#\"}"
+    val="${val%\"}"
+    val="${val#\'}"
+    val="${val%\'}"
+    printf '%s' "$val"
+}
+
 load_cf_env_file() {
     local file_path="$1"
     check_env_permissions "$file_path"
     local line val
     while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
         case "$line" in
             CLOUDFLARE_API_TOKEN=*)
-                val="${line#CLOUDFLARE_API_TOKEN=}"
-                val="${val%\"}"
-                val="${val#\"}"
-                val="${val%\'}"
-                val="${val#\'}"
+                val="$(strip_env_value "${line#CLOUDFLARE_API_TOKEN=}")"
                 CLOUDFLARE_API_TOKEN="$val"
                 export CLOUDFLARE_API_TOKEN
                 ;;
             CLOUDFLARE_ACCOUNT_ID=*)
-                val="${line#CLOUDFLARE_ACCOUNT_ID=}"
-                val="${val%\"}"
-                val="${val#\"}"
-                val="${val%\'}"
-                val="${val#\'}"
+                val="$(strip_env_value "${line#CLOUDFLARE_ACCOUNT_ID=}")"
                 CLOUDFLARE_ACCOUNT_ID="$val"
                 export CLOUDFLARE_ACCOUNT_ID
                 ;;
@@ -136,6 +141,9 @@ validate_site_artifacts() {
         "$SITE_DIR/_headers"
         "$SITE_DIR/llms.txt"
         "$SITE_DIR/llms-full.txt"
+        "$SITE_DIR/robots.txt"
+        "$SITE_DIR/sitemap.xml"
+        "$SITE_DIR/es/sitemap.xml"
     )
     local missing=0
     local path
@@ -161,6 +169,7 @@ build_deployer_image() {
         -u "$UID_NUM:$GID_NUM" \
         --tmpfs /tmp:size=32M,noexec,nosuid,nodev \
         --tmpfs /app/.wrangler:size=32M,mode=1777,noexec,nosuid,nodev \
+        --tmpfs /app/node_modules/.cache/wrangler:size=32M,mode=1777,noexec,nosuid,nodev \
         -e HOME=/tmp \
         "$IMAGE" --version
 }
@@ -209,9 +218,14 @@ fi
 
 validate_site_artifacts
 
+DEPLOY_DIRTY_ARGS=()
+if [ "$MODE" != "production" ]; then
+    DEPLOY_DIRTY_ARGS=(--commit-dirty=true)
+fi
+
 if [ "$DRY_RUN" -eq 1 ]; then
     echo "✅ [DRY-RUN] Cloudflare Pages artifacts verified for project '$PROJECT_NAME' (mode=$MODE, branch=$BRANCH)."
-    echo "Command: docker run --rm --restart=no --read-only --cap-drop=ALL --security-opt=no-new-privileges:true -u $UID_NUM:$GID_NUM --tmpfs /tmp:size=64M,noexec,nosuid,nodev --tmpfs /app/.wrangler:size=64M,mode=1777,noexec,nosuid,nodev --tmpfs /app/node_modules/.cache/wrangler:size=64M,mode=1777,noexec,nosuid,nodev -v $SITE_DIR:/site:ro -v $ROOT_DIR/wrangler.toml:/app/wrangler.toml:ro $IMAGE pages deploy /site --project-name $PROJECT_NAME --branch $BRANCH --commit-dirty=true"
+    echo "Command: docker run --rm --restart=no --read-only --cap-drop=ALL --security-opt=no-new-privileges:true --memory=1g --pids-limit=256 -u $UID_NUM:$GID_NUM --tmpfs /tmp:size=64M,noexec,nosuid,nodev --tmpfs /app/.wrangler:size=64M,mode=1777,noexec,nosuid,nodev --tmpfs /app/node_modules/.cache/wrangler:size=64M,mode=1777,noexec,nosuid,nodev -v $SITE_DIR:/site:ro -v $ROOT_DIR/wrangler.toml:/app/wrangler.toml:ro $IMAGE pages deploy /site --project-name $PROJECT_NAME --branch $BRANCH ${DEPLOY_DIRTY_ARGS[*]}"
     exit 0
 fi
 
@@ -244,4 +258,4 @@ docker run --rm --restart=no --read-only \
     "$IMAGE" pages deploy /site \
         --project-name "$PROJECT_NAME" \
         --branch "$BRANCH" \
-        --commit-dirty=true
+        ${DEPLOY_DIRTY_ARGS[@]+"${DEPLOY_DIRTY_ARGS[@]}"}

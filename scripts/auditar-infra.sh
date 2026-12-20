@@ -185,6 +185,7 @@ AWK
     \( -name node_modules -o -name .git -o -name dist -o -name .venv -o -name vendor -o -name target -o -name graphify-out -o -name tests -o -name test -o -name __tests__ \) -prune \
     -o -type f \( \
     -name 'docker-compose.qa*.yml' -o -name 'docker-compose.qa*.yaml' -o -name 'docker-compose.qa*.yml.example' -o -name 'docker-compose.qa*.yaml.example' \
+    -o -name 'docker-compose.docs*.yml' -o -name 'docker-compose.docs*.yaml' \
     -o -name 'docker-compose.test*.yml' -o -name 'docker-compose.test*.yaml' -o -name 'docker-compose.test*.yml.example' -o -name 'docker-compose.test*.yaml.example' \
     -o -name 'docker-compose.deploy*.yml' -o -name 'docker-compose.deploy*.yaml' -o -name 'docker-compose.deploy*.yml.example' -o -name 'docker-compose.deploy*.yaml.example' \
     -o -name 'compose.qa*.yml' -o -name 'compose.qa*.yaml' -o -name 'compose.qa*.yml.example' -o -name 'compose.qa*.yaml.example' \
@@ -237,7 +238,9 @@ compute_iac_fingerprint() {
     -o -name 'Cargo.toml' -o -name 'Cargo.lock'
     -o -name 'pubspec.yaml' -o -name 'pubspec.lock'
     -o -name 'packages.lock.json' -o -name '*.csproj'
-    -o -name 'Makefile' -o -name 'Makefile.example' -o -name '*.tf' -o -name '*.tfvars' -o -name '*.example'
+    -o -name 'Makefile' -o -name 'Makefile.example' -o -name '*.tf' -o -name '*.tfvars' -o -name '*.example' \
+    -o -name '_headers' -o -name 'wrangler.toml' -o -name '.npmrc' -o -name 'pnpm-workspace.yaml' \
+    -o -path '*/scripts/*.sh' \
     -o -path '*/.github/workflows/*.yml' -o -path '*/.github/workflows/*.yaml'
     -o -path '*/.github/actions/*/action.yml' -o -path '*/.github/actions/*/action.yaml'
     \) -print0
@@ -282,7 +285,7 @@ if ! command -v docker >/dev/null 2>&1; then
   exit 1
 fi
 
-TRIVY_DOCKER_FLAGS=(run --rm --restart=no --security-opt=no-new-privileges:true -u "$(id -u):$(id -g)" -e HOME=/tmp -e TRIVY_CACHE_DIR=/tmp/trivy-cache -v "${REPO_ROOT}:/app:ro" -v "${TRIVY_CACHE_HOST_DIR}:/tmp/trivy-cache" -w /app "${TRIVY_IMAGE}")
+TRIVY_DOCKER_FLAGS=(run --rm --restart=no --read-only --cap-drop=ALL --security-opt=no-new-privileges:true --memory=1g --pids-limit=256 --tmpfs '/tmp:size=64M,noexec,nosuid,nodev' -u "$(id -u):$(id -g)" -e HOME=/tmp -e TRIVY_CACHE_DIR=/tmp/trivy-cache -v "${REPO_ROOT}:/app:ro" -v "${TRIVY_CACHE_HOST_DIR}:/tmp/trivy-cache" -w /app "${TRIVY_IMAGE}")
 
 # 1. Escaneo de misconfiguraciones IaC (Pass-Quiet / Fail-Verbose)
 if ! IAC_OUT=$(docker "${TRIVY_DOCKER_FLAGS[@]}" config . --quiet "${TRIVY_CONFIG_ARGS[@]}" --severity HIGH,CRITICAL --exit-code 1 2>&1); then

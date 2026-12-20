@@ -69,15 +69,19 @@ load_token_file() {
         echo "Error: Insecure permissions ($perms) on $file_path. Run: chmod 600 $file_path" >&2
         exit 2
     fi
-    local line
+    local line val
     while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
         case "$line" in
             UV_PUBLISH_TOKEN=*)
-                UV_PUBLISH_TOKEN="${line#UV_PUBLISH_TOKEN=}"
-                UV_PUBLISH_TOKEN="${UV_PUBLISH_TOKEN%\"}"
-                UV_PUBLISH_TOKEN="${UV_PUBLISH_TOKEN#\"}"
-                UV_PUBLISH_TOKEN="${UV_PUBLISH_TOKEN%\'}"
-                UV_PUBLISH_TOKEN="${UV_PUBLISH_TOKEN#\'}"
+                val="${line#UV_PUBLISH_TOKEN=}"
+                val="${val%% #*}"
+                val="${val%"${val##*[![:space:]]}"}"
+                val="${val%\"}"
+                val="${val#\"}"
+                val="${val%\'}"
+                val="${val#\'}"
+                UV_PUBLISH_TOKEN="$val"
                 export UV_PUBLISH_TOKEN
                 ;;
         esac

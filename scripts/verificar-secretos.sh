@@ -6,7 +6,7 @@
 LC_ALL=C
 set -euo pipefail
 
-BASH_QA_IMAGE="${QA_BASH_IMAGE:-sinfallas/base-bash-qa:latest}"
+BASH_QA_IMAGE="${QA_BASH_IMAGE:-sinfallas/base-bash-qa:latest@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d}"
 QA_DOCKERENV_FILE="${QA11X_DOCKERENV_PATH:-/.dockerenv}"
 WORK_ROOT="$(pwd -P)"
 
@@ -88,7 +88,7 @@ if [ ! -f "${QA_DOCKERENV_FILE}" ] && [ "${QA11X_INSIDE_DOCKER:-0}" != "1" ]; th
     exit 1
   fi
   SCRIPT_ABS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
-  exec docker run --rm --network none --restart=no --security-opt=no-new-privileges:true -u "$(id -u):$(id -g)" -e HOME=/tmp -e QA11X_INSIDE_DOCKER=1 -e QA11X_EXPLICIT_TARGETS="${EXPLICIT_TARGETS}" -v "${WORK_ROOT}:/repo:ro" -v "${SCRIPT_ABS}:/qa-bin/verificar-secretos.sh:ro" -w /repo "${BASH_QA_IMAGE}" bash /qa-bin/verificar-secretos.sh -- "${REL_TARGETS[@]+"${REL_TARGETS[@]}"}"
+  exec docker run --rm --network none --restart=no --read-only --cap-drop=ALL --security-opt=no-new-privileges:true --tmpfs /tmp:size=32M,noexec,nosuid,nodev -u "$(id -u):$(id -g)" -e HOME=/tmp -e QA11X_INSIDE_DOCKER=1 -e QA11X_EXPLICIT_TARGETS="${EXPLICIT_TARGETS}" -v "${WORK_ROOT}:/repo:ro" -v "${SCRIPT_ABS}:/qa-bin/verificar-secretos.sh:ro" -w /repo "${BASH_QA_IMAGE}" bash /qa-bin/verificar-secretos.sh -- "${REL_TARGETS[@]+"${REL_TARGETS[@]}"}"
 fi
 
 if [ "${QA11X_EXPLICIT_TARGETS:-0}" -eq 1 ]; then
@@ -184,14 +184,17 @@ is_test_file() {
     [[ "$path" =~ \.feature$ ]]
 }
 
-SECRET_REGEX='-----BEGIN (RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----|(^|[^A-Za-z0-9_-])((npm|ghp|gho|ghu|ghs)_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|glpat-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|sk-proj-[A-Za-z0-9_-]{16,}|sk-ant-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{20,}|sk_live_[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{12,}|xox[baprs]-[0-9A-Za-z-]{10,})|(password|passwd|secret|api_key|token)["'\'']?[[:space:]]*[=:][[:space:]]*["'\'']?[A-Za-z0-9_/+.-]{16,}["'\'']?'
+SECRET_REGEX='-----BEGIN (RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----|(^|[^A-Za-z0-9_-])((npm|ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|pypi-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|sk-proj-[A-Za-z0-9_-]{16,}|sk-ant-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{20,}|sk_live_[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{12,}|xox[baprs]-[0-9A-Za-z-]{10,})|(password|passwd|secret|api_key|token)["'\'']?[[:space:]]*[=:][[:space:]]*["'\'']?[A-Za-z0-9_/+.-]{16,}["'\'']?'
 SAFE_URL_REGEX='https?://(127\.0\.0\.1|0\.0\.0\.0|\[::1\]|([A-Za-z0-9-]+\.)?example\.(com|org|net))[^[:space:]"'\'']*'
-PLACEHOLDER_REGEX='(TU_TOKEN|tu_clave_aqui|tu_token_aqui|CHANGE[_-]?ME|EXAMPLE_ONLY|example_placeholder|YOUR_TOKEN_EXAMPLE|TU_TOKEN_EXAMPLE|sk-proj-placeholder|placeholder|(^|[^A-Za-z0-9])(dummy|mock|fake)([^A-Za-z0-9]|$)|00000000|test-load-token|ephemeral|xxxxxx|__[A-Z0-9_]{3,}__|<[^>]+>|https?://(127\.0\.0\.1|0\.0\.0\.0|\[::1\]|([a-z0-9-]+\.)?example\.(com|org|net))|env\.|process\.env|os\.environ|\$\{)'
+PLACEHOLDER_REGEX='(TU_TOKEN|tu_clave_aqui|tu_token_aqui|CHANGE[_-]?ME|EXAMPLE_ONLY|example_placeholder|YOUR_TOKEN_EXAMPLE|TU_TOKEN_EXAMPLE|sk-proj-placeholder|<[^>]+>|https?://(127\.0\.0\.1|0\.0\.0\.0|\[::1\]|([a-z0-9-]+\.)?example\.(com|org|net))|process\.env\.[A-Z0-9_]+|os\.environ|\$\{[A-Z0-9_:-]+\}|__[A-Z0-9_]{3,}__)'
 
 MATCHED_FILES=()
+IGNORED_COUNT=0
 for f in "${FILTERED_FILES[@]}"; do
   CANDIDATE_LINES=$(sed -E -e "s#${SAFE_URL_REGEX}#__QA_SAFE_URL__#g" -e 's#([=:][[:space:]]*)[A-Za-z_][A-Za-z0-9_.]*\(#\1__QA_CALL__(#g' -- "$f" 2>/dev/null | grep -niE -e "${SECRET_REGEX}" || true)
   if [ -n "${CANDIDATE_LINES}" ]; then
+    SUPP=$(printf '%s\n' "${CANDIDATE_LINES}" | grep -cE '(#|//|/\*|<!--)[[:space:]]*secret-scan-ignore\b' || true)
+    IGNORED_COUNT=$((IGNORED_COUNT + SUPP))
     CANDIDATE_LINES=$(printf '%s\n' "${CANDIDATE_LINES}" | grep -vE '(#|//|/\*|<!--)[[:space:]]*secret-scan-ignore\b' || true)
   fi
   if [ -n "${CANDIDATE_LINES}" ] && is_test_file "$f"; then
@@ -214,5 +217,5 @@ if [ "${#MATCHED_FILES[@]}" -gt 0 ]; then
   exit 1
 fi
 
-echo "✔ [Secretos] 0 secretos expuestos (${#FILTERED_FILES[@]} archivos escaneados)."
+echo "✔ [Secretos] 0 secretos expuestos (${#FILTERED_FILES[@]} archivos escaneados, ${IGNORED_COUNT} supresiones secret-scan-ignore)."
 exit 0

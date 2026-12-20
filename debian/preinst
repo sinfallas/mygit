@@ -1,7 +1,13 @@
 #!/bin/sh
 set -e
 
-rm -f /usr/bin/mygit.sh
+case "$1" in
+    install|upgrade)
+        if [ -e /usr/bin/mygit.sh ] && ! dpkg -S /usr/bin/mygit.sh >/dev/null 2>&1; then
+            rm -f /usr/bin/mygit.sh
+        fi
+        ;;
+esac
 
 #DEBHELPER#
 exit 0

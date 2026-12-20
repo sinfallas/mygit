@@ -376,9 +376,15 @@ if [ "${DOCKER_PRUNE}" = true ] && [ "${PRUNE_YES}" = true ] && command -v docke
     done
 fi
 
-if [ -f "${REPO_ROOT}/.agents/limpieza.local.sh" ] && [ ! -L "${REPO_ROOT}/.agents/limpieza.local.sh" ]; then
-  # shellcheck source=/dev/null
-  . "${REPO_ROOT}/.agents/limpieza.local.sh"
+LOCAL_CLEAN_HOOK="${REPO_ROOT}/.agents/limpieza.local.sh"
+if [ -f "${LOCAL_CLEAN_HOOK}" ] && [ ! -L "${LOCAL_CLEAN_HOOK}" ] && [ -O "${LOCAL_CLEAN_HOOK}" ]; then
+  local_mode="$(stat -c '%a' "${LOCAL_CLEAN_HOOK}" 2>/dev/null || echo '777')"
+  if [ $((8#${local_mode} & 8#022)) -eq 0 ]; then
+    # shellcheck source=/dev/null
+    . "${LOCAL_CLEAN_HOOK}"
+  else
+    echo "⚠️ [Clean 11X] Omitiendo limpieza.local.sh por permisos inseguros (${local_mode})." >&2
+  fi
 fi
 
 if [ "${QUIET}" = false ]; then

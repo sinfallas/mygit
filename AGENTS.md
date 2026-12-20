@@ -6,7 +6,7 @@
 <!-- QA_11X_MCP_CONNECTOR_START -->
 ## 🤖 QA 11X Thin-Repo Connector (`@sinfallas/mcp-qa-11x`)
 
-Project `mygit` enforces **Standard QA-11X** (stacks: `python, ai-evals`). Do NOT duplicate global skills/rules locally in `.agents/`.
+Project `mygit` enforces **Standard QA-11X** (stacks: `python`). Do NOT duplicate global skills/rules locally in `.agents/`.
 
 - **Language Policy:** Interact, explain reasoning, and write commits/docs strictly in **English**.
 - **Tier & Routing (`qa-11x-architect` + MCP `qa-11x`):** Announce `[QA-11X | Tier: <tier> | Path: <DOCS_ONLY|MICRO_CHANGE|FULL_11X>]` (`.qa-11x.json` v3; default `standard`; ask once if `!tierConfirmedByUser`/missing gov docs; `/plan` reads `<=80L`; sync `CHANGELOG`/`TESTING`/`ROADMAP` pre-commit). Paths: `DOCS_ONLY` (`0` Docker), `MICRO_CHANGE` (`<=3` files), `FULL_11X` (`/plan` + `session_flight_recorder`).

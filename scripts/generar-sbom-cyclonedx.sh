@@ -67,19 +67,25 @@ if [ -f "${REPO_ROOT}/.trivy.yaml" ]; then
   TRIVY_CONFIG_ARGS=(--config /workspace/.trivy.yaml)
 fi
 
-docker run --rm --restart=no \
-  --security-opt=no-new-privileges:true \
+OUT_DIR_REL="$(dirname "${OUTPUT_FILE}")"
+OUT_BASE_NAME="$(basename "${OUTPUT_FILE}")"
+mkdir -p "${REPO_ROOT}/${OUT_DIR_REL}"
+docker run --rm --restart=no --read-only \
+  --cap-drop=ALL --security-opt=no-new-privileges:true \
+  --memory=1g --pids-limit=256 \
+  --tmpfs /tmp:size=64M,noexec,nosuid,nodev \
   -u "$(id -u):$(id -g)" \
   -e HOME=/tmp \
   -e TRIVY_CACHE_DIR=/tmp/trivy-cache \
   -v "${TRIVY_CACHE_HOST_DIR}:/tmp/trivy-cache" \
-  -v "${REPO_ROOT}:/workspace" \
+  -v "${REPO_ROOT}:/workspace:ro" \
+  -v "${REPO_ROOT}/${OUT_DIR_REL}:/out" \
   -w /workspace \
   "${TRIVY_IMAGE}" fs \
   --quiet \
   "${TRIVY_CONFIG_ARGS[@]}" \
   --format cyclonedx \
-  --output "/workspace/${OUTPUT_FILE}" \
+  --output "/out/${OUT_BASE_NAME}" \
   /workspace
 
 ABS_OUTPUT="${REPO_ROOT}/${OUTPUT_FILE}"
@@ -90,21 +96,23 @@ if [ -f "${ABS_OUTPUT}" ]; then
     export QA11X_ATTESTATION_KEY
     DOCKER_ENV_ARGS+=(-e QA11X_ATTESTATION_KEY)
   fi
-  docker run --rm --network none --restart=no \
-    --security-opt=no-new-privileges:true \
+  docker run --rm --network none --restart=no --read-only \
+    --cap-drop=ALL --security-opt=no-new-privileges:true \
+    --memory=512m --pids-limit=128 \
+    --tmpfs /tmp:size=32M,noexec,nosuid,nodev \
     -u "$(id -u):$(id -g)" \
     -e HOME=/tmp \
     -e PYTHONDONTWRITEBYTECODE=1 \
-    -e SBOM_OUTPUT_FILE="${OUTPUT_FILE}" \
+    -e SBOM_OUTPUT_FILE="${OUT_BASE_NAME}" \
     ${DOCKER_ENV_ARGS[@]+"${DOCKER_ENV_ARGS[@]}"} \
-    -v "${REPO_ROOT}:/workspace" \
-    -w /workspace \
+    -v "${REPO_ROOT}/${OUT_DIR_REL}:/out" \
+    -w /out \
     "${PY_IMAGE_NAME}" \
     python3 -c '
 import hashlib, hmac, os
 from pathlib import Path
 
-target = Path("/workspace") / os.environ["SBOM_OUTPUT_FILE"]
+target = Path("/out") / os.environ["SBOM_OUTPUT_FILE"]
 data = target.read_bytes()
 digest = hashlib.sha256(data).hexdigest()
 sha_path = target.with_name(f"{target.name}.sha256")
