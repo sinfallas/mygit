@@ -8,7 +8,7 @@ import sys
 from dataclasses import dataclass, field
 from typing import Any, TextIO
 
-from mygit.errors import ExitCode, MyGitError, redact_secrets
+from mygit.errors import ExitCode, MyGitError, redact_secrets, redact_value
 from mygit.version import SCHEMA_VERSION
 
 _ANSI_GREEN = "\033[1;92m"
@@ -70,22 +70,28 @@ def style(text: str, tone: str, *, color: bool) -> str:
     return f"{prefix}{text}{_ANSI_RESET}" if prefix else text
 
 
+def _redact_list(items: list[str]) -> list[str]:
+    return [redact_secrets(item) for item in items]
+
+
 def _optional_envelope_fields(
     outcome: CommandOutcome, *, include_empty: bool
 ) -> dict[str, Any]:
     extra: dict[str, Any] = {}
-    redacted_errors = list(map(redact_secrets, outcome.errors))
+    redacted_errors = _redact_list(outcome.errors)
     if redacted_errors or include_empty:
         extra["errors"] = redacted_errors
-    if outcome.hints or include_empty:
-        extra["hints"] = outcome.hints
+    redacted_hints = _redact_list(outcome.hints)
+    if redacted_hints or include_empty:
+        extra["hints"] = redacted_hints
     return extra
 
 
 def _compact_data(outcome: CommandOutcome, *, include_empty: bool) -> dict[str, Any]:
-    if include_empty or outcome.data.get("exit_code") != int(outcome.exit_code):
-        return outcome.data
-    compacted = dict(outcome.data)
+    redacted = redact_value(outcome.data)
+    if include_empty or redacted.get("exit_code") != int(outcome.exit_code):
+        return dict(redacted)
+    compacted = dict(redacted)
     compacted.pop("exit_code", None)
     return compacted
 
@@ -142,12 +148,12 @@ def _write_human(outcome: CommandOutcome, out: TextIO, err_out: TextIO) -> None:
     color_out = use_color(out)
     color_err = use_color(err_out)
     for line in outcome.human_lines:
-        out.write(f"{line}\n")
+        out.write(f"{redact_secrets(line)}\n")
     for err in outcome.errors:
         msg = style(f"ERROR: {redact_secrets(err)}", "error", color=color_err)
         err_out.write(f"{msg}\n")
     for hint in outcome.hints:
-        msg = style(f"Hint: {hint}", "warn", color=color_out)
+        msg = style(f"Hint: {redact_secrets(hint)}", "warn", color=color_out)
         out.write(f"{msg}\n")
 
 

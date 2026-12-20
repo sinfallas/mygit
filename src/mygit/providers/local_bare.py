@@ -90,7 +90,11 @@ class LocalBareProvider(ProviderClient):
         if not self._root.is_dir():
             return []
         entries = sorted(self._root.glob("*.git"))
-        return [_to_repo_info(path) for path in entries if _is_bare_repo_dir(path)]
+        return [
+            _to_repo_info(path)
+            for path in entries
+            if not path.is_symlink() and _is_bare_repo_dir(path)
+        ]
 
     def get_repo(self, name: str) -> RepoInfo | None:
         """Return bare repository descriptor if HEAD file exists, else None."""
@@ -104,9 +108,10 @@ class LocalBareProvider(ProviderClient):
     ) -> RepoInfo:
         """Create local_path if needed and initialize a bare Git repository."""
         target = self._repo_dir(name)
-        self._root.mkdir(parents=True, exist_ok=True)
+        self._root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(self._root, 0o700)
         run_git_checked(
-            ["init", "--bare", str(target)],
+            ["init", "--bare", "--", str(target)],
             GitRunOptions(timeout_sec=self.timeout_sec),
         )
         clean = target.stem

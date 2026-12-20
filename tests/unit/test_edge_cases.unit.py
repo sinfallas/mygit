@@ -202,7 +202,7 @@ def test_req_004_req_005_req_018_daily_and_safety_edges(tmp_path: Path) -> None:
 
     git(repo, "mv", "README.md", "DOC.md")
     assert scan_working_tree(repo, SafetyConfig(block_secret_files=False)) == []
-    assert _scan_file_content(tmp_path / "nonexistent-file") is None
+    assert _scan_file_content(tmp_path / "nonexistent-file") == "unreadable_file"
 
     parent = tmp_path / "batch"
     child = init_local_repo(parent / "c1")

@@ -14,6 +14,7 @@ from mygit.ai_views import (
 )
 from mygit.config import AppConfig
 from mygit.errors import EXIT_CODE_DESCRIPTIONS, ConfigError
+from mygit.fs_safety import parse_ahead_behind as _parse_ahead_behind
 from mygit.git_runner import GitRunOptions, is_git_repo, list_remotes, run_git
 from mygit.version import SCHEMA_VERSION, __version__
 
@@ -215,24 +216,6 @@ class ContextOptions:
 
     recent: int = 0
     with_diff_stat: bool = False
-
-
-def _extract_bracket_metric(bracket: str, prefix: str) -> int:
-    for part in bracket.split(","):
-        piece = part.strip()
-        if piece.startswith(prefix):
-            return int(piece.split()[1])
-    return 0
-
-
-def _parse_ahead_behind(header: str) -> tuple[int, int]:
-    if "[" not in header or "]" not in header:
-        return 0, 0
-    bracket = header.split("[", 1)[1].split("]", 1)[0]
-    return (
-        _extract_bracket_metric(bracket, "ahead "),
-        _extract_bracket_metric(bracket, "behind "),
-    )
 
 
 def _increment_status_counts(counts: dict[str, int], code: str) -> None:

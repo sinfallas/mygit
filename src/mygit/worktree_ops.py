@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-import fnmatch
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from mygit.config import SafetyConfig
-from mygit.errors import ConfigError, GuardrailError
+from mygit.errors import ConfigError, GuardrailError, MyGitError
+from mygit.fs_safety import parse_ahead_behind, parse_porcelain_counts
 from mygit.git_runner import GitRunOptions, run_git
+from mygit.safety import matches_secret_glob
 
 
 @dataclass(frozen=True)
@@ -19,40 +20,6 @@ class WorktreeSeedOptions:
 
     copy_files: tuple[str, ...] = ()
     allow_risky: bool = False
-
-
-def _extract_bracket_metric(bracket: str, prefix: str) -> int:
-    for part in bracket.split(","):
-        piece = part.strip()
-        if piece.startswith(prefix):
-            return int(piece.split()[1])
-    return 0
-
-
-def _parse_ahead_behind(header: str) -> tuple[int, int]:
-    if "[" not in header or "]" not in header:
-        return 0, 0
-    bracket = header.split("[", 1)[1].split("]", 1)[0]
-    return (
-        _extract_bracket_metric(bracket, "ahead "),
-        _extract_bracket_metric(bracket, "behind "),
-    )
-
-
-def _apply_porcelain_code(counts: dict[str, int], code: str) -> None:
-    if code == "??":
-        counts["untracked"] += 1
-        return
-    counts["staged"] += int(code[0] != " ")
-    counts["unstaged"] += int(code[1] != " ")
-
-
-def _count_porcelain(lines: list[str]) -> dict[str, int]:
-    counts: dict[str, int] = {"staged": 0, "unstaged": 0, "untracked": 0}
-    for line in lines:
-        if len(line) >= 2:
-            _apply_porcelain_code(counts, line[:2])
-    return counts
 
 
 def _resolve_existing_dir(raw_path: str) -> Path | None:
@@ -73,16 +40,27 @@ def _missing_worktree_fields() -> dict[str, Any]:
     }
 
 
+def _read_worktree_status_lines(wt_path: Path) -> list[str]:
+    status_res = run_git(["status", "-b", "--porcelain=v1"], GitRunOptions(cwd=wt_path))
+    if status_res.returncode != 0:
+        detail = (
+            status_res.stderr.strip()
+            or status_res.stdout.strip()
+            or "git status failed"
+        )
+        raise MyGitError(f"Failed to inspect worktree '{wt_path}': {detail}")
+    return status_res.stdout.splitlines()
+
+
 def enrich_worktree_entry(entry: dict[str, Any]) -> dict[str, Any]:
     """Enrich a parsed worktree entry with dirty/ahead/behind status (REQ-029)."""
     wt_path = _resolve_existing_dir(str(entry.get("path", "")))
     if wt_path is None:
         return {**entry, **_missing_worktree_fields()}
-    status_res = run_git(["status", "-b", "--porcelain=v1"], GitRunOptions(cwd=wt_path))
-    lines = status_res.stdout.splitlines()
+    lines = _read_worktree_status_lines(wt_path)
     header = lines[0] if lines else ""
-    ahead, behind = _parse_ahead_behind(header)
-    counts = _count_porcelain(lines[1:])
+    ahead, behind = parse_ahead_behind(header)
+    counts = parse_porcelain_counts(lines[1:])
     return {
         **entry,
         "dirty": sum(counts.values()) > 0,
@@ -126,17 +104,18 @@ def _resolve_seed_source(source_repo: Path, rel: str) -> Path:
     return candidate
 
 
-def _matches_secret_glob(rel_path: str, globs: tuple[str, ...]) -> bool:
-    name = Path(rel_path).name
-    return any(
-        fnmatch.fnmatch(rel_path, pat) or fnmatch.fnmatch(name, pat) for pat in globs
-    )
-
-
-def _enforce_seed_safety(rel: str, safety: SafetyConfig, *, allow_risky: bool) -> None:
+def _enforce_seed_safety(
+    rel: str,
+    resolved_rel: str,
+    safety: SafetyConfig,
+    *,
+    allow_risky: bool,
+) -> None:
     if allow_risky or not safety.block_secret_files:
         return
-    if _matches_secret_glob(rel, safety.secret_path_globs):
+    if matches_secret_glob(rel, safety.secret_path_globs) or matches_secret_glob(
+        resolved_rel, safety.secret_path_globs
+    ):
         raise GuardrailError(
             f"Worktree seeding blocked secret-matching path: {rel}",
             hint="Remove the secret path from copy_files or pass --allow-risky.",
@@ -151,7 +130,8 @@ def _resolve_plan_entry(
     options: WorktreeSeedOptions,
 ) -> Path | None:
     src = _resolve_seed_source(source_repo, rel)
-    _enforce_seed_safety(rel, safety, allow_risky=options.allow_risky)
+    resolved_rel = str(src.relative_to(source_repo.resolve()))
+    _enforce_seed_safety(rel, resolved_rel, safety, allow_risky=options.allow_risky)
     if not src.exists():
         return None
     if not src.is_file():
@@ -162,9 +142,24 @@ def _resolve_plan_entry(
     return src
 
 
+def _ensure_no_symlink_chain(root: Path, rel_path: Path) -> None:
+    current = root
+    for part in rel_path.parts:
+        current = current / part
+        if current.is_symlink():
+            raise GuardrailError(
+                f"Refusing to write worktree seed through symlink: {rel_path}"
+            )
+
+
 def _copy_seed_file(src: Path, target_wt: Path, rel: str) -> None:
-    dst = target_wt / rel
+    rel_path = _validate_relative_path(rel)
+    _ensure_no_symlink_chain(target_wt, rel_path)
+    base = target_wt.resolve()
+    dst = base / rel_path
     dst.parent.mkdir(parents=True, exist_ok=True)
+    if not dst.resolve().is_relative_to(base):
+        raise GuardrailError(f"Worktree seed target escapes worktree: {rel}")
     shutil.copy2(src, dst)
 
 

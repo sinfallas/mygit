@@ -259,10 +259,13 @@ def test_req_015_git_runner_non_tty_refs_and_errors(
             ["rev-parse", "--verify", "no-such-ref"], GitRunOptions(cwd=work)
         )
 
-    with patch(
-        "mygit.git_runner.subprocess.run",
-        side_effect=subprocess.TimeoutExpired(["git"], 1),
-    ):
+    with patch("mygit.git_runner.subprocess.Popen") as mock_popen:
+        proc = mock_popen.return_value.__enter__.return_value
+        proc.pid = 99999
+        proc.communicate.side_effect = [
+            subprocess.TimeoutExpired(["git"], 1),
+            ("", ""),
+        ]
         with pytest.raises(AuthNetworkError):
             run_git(["status"], GitRunOptions(cwd=work, timeout_sec=1))
 

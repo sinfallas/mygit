@@ -11,6 +11,7 @@ from typing import Any
 from mygit.config import AppConfig, MirrorPipelineConfig, ProviderConfig
 from mygit.config_validation import safe_repo_child_path
 from mygit.errors import ConfigError, ExitCode, MyGitError, redact_secrets
+from mygit.fs_safety import validate_workers
 from mygit.git_runner import GitResult, GitRunOptions, run_git, validate_git_url
 from mygit.providers import (
     ProviderClient,
@@ -48,8 +49,7 @@ class WorkspaceCloneOptions:
 def _validate_workspace_provider(
     config: AppConfig, options: WorkspaceCloneOptions
 ) -> ProviderConfig:
-    if options.workers < 1:
-        raise ConfigError("Workspace clone workers must be >= 1.")
+    validate_workers(options.workers, label="Workspace clone workers")
     provider = config.providers.get(options.provider_name)
     if provider is None:
         raise ConfigError(

@@ -77,6 +77,7 @@ class ReleaseTagOptions:
     remote: str = "origin"
     tag_prefix: str = "v"
     max_bytes: int = 4096
+    timeout_sec: int = 300
 
 
 @dataclass(frozen=True)
@@ -266,12 +267,21 @@ def _build_default_tag_notes(
     return "\n".join(header)
 
 
+_MAX_NOTES_FILE_BYTES = 1024 * 1024
+
+
 def _read_notes_file(path: Path) -> str:
     target = path.expanduser()
     try:
-        return target.read_text(encoding="utf-8")
+        with target.open("rb") as handle:
+            raw = handle.read(_MAX_NOTES_FILE_BYTES + 1)
     except OSError as exc:
         raise ConfigError(f"Could not read notes file '{target}': {exc}") from exc
+    if len(raw) > _MAX_NOTES_FILE_BYTES:
+        raise ConfigError(
+            f"Notes file '{target}' exceeds {_MAX_NOTES_FILE_BYTES} bytes."
+        )
+    return raw.decode("utf-8", errors="replace")
 
 
 def _compose_tag_notes(
@@ -344,7 +354,7 @@ def _apply_tag_with_runtime(
         flag = "-s" if options.sign else "-a"
         run_git_checked(
             ["tag", flag, target.tag, "--cleanup=verbatim", "-F", str(tmp_path)],
-            GitRunOptions(cwd=repo),
+            GitRunOptions(cwd=repo, timeout_sec=options.timeout_sec),
         )
         return final_notes
     finally:
@@ -363,9 +373,10 @@ def _resolve_release_target(repo: Path, tag_prefix: str) -> _ReleaseTarget:
     return _ReleaseTarget(branch=branch, version=parsed[1], tag=parsed[2])
 
 
-def _ensure_tag_absent(repo: Path, tag: str) -> None:
+def _ensure_tag_absent(repo: Path, tag: str, *, timeout_sec: int = 300) -> None:
     exists = run_git(
-        ["show-ref", "--verify", "--quiet", f"refs/tags/{tag}"], GitRunOptions(cwd=repo)
+        ["show-ref", "--verify", "--quiet", "--", f"refs/tags/{tag}"],
+        GitRunOptions(cwd=repo, timeout_sec=timeout_sec),
     )
     if exists.returncode == 0:
         raise ConfigError(f"Tag '{tag}' already exists.")
@@ -395,9 +406,12 @@ def _tag_payload(
     return payload
 
 
-def _push_release_refs(repo: Path, remote: str, target: _ReleaseTarget) -> None:
-    run_git_checked(["push", "-u", remote, target.branch], GitRunOptions(cwd=repo))
-    run_git_checked(["push", remote, target.tag], GitRunOptions(cwd=repo))
+def _push_release_refs(
+    repo: Path, remote: str, target: _ReleaseTarget, *, timeout_sec: int = 300
+) -> None:
+    opts = GitRunOptions(cwd=repo, timeout_sec=timeout_sec)
+    run_git_checked(["push", "-u", "--", remote, target.branch], opts)
+    run_git_checked(["push", "--", remote, target.tag], opts)
 
 
 def _attach_push_state(
@@ -418,7 +432,9 @@ def _finalize_release_tag(
     active_runtime = runtime if runtime is not None else TagRuntime()
     final_notes = _apply_tag_with_runtime(repo, target, spec, active_runtime)
     if options.push:
-        _push_release_refs(repo, options.remote, target)
+        _push_release_refs(
+            repo, options.remote, target, timeout_sec=options.timeout_sec
+        )
     return final_notes
 
 
@@ -434,7 +450,7 @@ def create_release_tag(
     _require_clean_repo(repo)
     target = _resolve_release_target(repo, options.tag_prefix)
     warnings = _sync_remote_refs(repo, options.remote, no_fetch=options.no_fetch)
-    _ensure_tag_absent(repo, target.tag)
+    _ensure_tag_absent(repo, target.tag, timeout_sec=options.timeout_sec)
     base_tag, notes = _compose_tag_notes(repo, target, options)
     if options.dry_run:
         preview = _tag_payload(

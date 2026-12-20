@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import tempfile
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -13,6 +14,7 @@ from typing import Any
 from mygit.config import AppConfig, MirrorPipelineConfig
 from mygit.config_validation import safe_repo_child_path, validate_repo_slug
 from mygit.errors import ExitCode, GuardrailError, MyGitError
+from mygit.fs_safety import locked_cache_path, validate_workers
 from mygit.git_runner import (
     MIRROR_REFSPECS,
     SAFE_MIRROR_PUSH_REFSPECS,
@@ -75,11 +77,27 @@ class _RepoSyncJob:
     source_refs: dict[str, str]
 
 
+def _ref_error_detail(stderr: str, stdout: str) -> str:
+    return stderr or stdout.strip() or "show-ref failed"
+
+
+def _read_bare_refs(bare_path: Path) -> dict[str, str]:
+    refs_res = run_git(["show-ref"], GitRunOptions(cwd=bare_path))
+    if refs_res.returncode == 0:
+        return parse_ls_remote_refs(refs_res.stdout)
+    stderr = refs_res.stderr.strip()
+    if refs_res.returncode == 1 and not stderr:
+        return {}
+    detail = _ref_error_detail(stderr, refs_res.stdout)
+    raise MyGitError(f"git show-ref failed: {detail}", code=classify_git_error(detail))
+
+
 def _update_bare_clone(
     bare_path: Path, source_url: str, timeout_sec: int
 ) -> dict[str, str]:
     safe_url = validate_git_url(source_url)
-    bare_path.parent.mkdir(parents=True, exist_ok=True)
+    bare_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(bare_path.parent, 0o700)
     if not bare_path.exists():
         run_git_checked(
             ["clone", "--bare", "--", safe_url, str(bare_path)],
@@ -89,21 +107,19 @@ def _update_bare_clone(
         opts = GitRunOptions(cwd=bare_path, timeout_sec=timeout_sec)
         run_git_checked(["remote", "set-url", "--", "origin", safe_url], opts)
         run_git_checked(["fetch", "--prune", "origin", *MIRROR_REFSPECS], opts)
-    refs_res = run_git(["show-ref"], GitRunOptions(cwd=bare_path))
-    if refs_res.returncode != 0:
-        return {}
-    return parse_ls_remote_refs(refs_res.stdout)
+    return _read_bare_refs(bare_path)
 
 
 @contextmanager
 def _bare_workdir(ctx: _MirrorContext, repo_name: str) -> Iterator[Path]:
-    """Provide isolated temp bare dir by default or opt-in persistent cache (REQ-011)."""
+    """Provide isolated temp bare dir by default or locked 0700 persistent cache."""
     persistent_root = ctx.options.cache_dir or ctx.config.defaults.resolved_cache_dir()
     if persistent_root is not None:
         safe_source = validate_repo_slug(ctx.pipeline.source, label="provider name")
-        yield safe_repo_child_path(
-            persistent_root.expanduser() / safe_source, repo_name, suffix=".git"
-        )
+        parent = persistent_root.expanduser() / safe_source
+        target = safe_repo_child_path(parent, repo_name, suffix=".git")
+        with locked_cache_path(parent, validate_repo_slug(repo_name), target) as locked:
+            yield locked
         return
     with tempfile.TemporaryDirectory(prefix="mygit-mirror-") as tmp_dir:
         yield safe_repo_child_path(Path(tmp_dir), repo_name, suffix=".git")
@@ -379,7 +395,12 @@ def _sync_pipeline(ctx: _MirrorContext) -> list[dict[str, Any]]:
         for name in ctx.pipeline.targets
     ]
     repos = discover_source_repos(source_client, ctx.pipeline, ctx.options.repo_filter)
-    workers = max(1, ctx.options.workers or ctx.config.defaults.workers)
+    raw_workers = (
+        ctx.config.defaults.workers
+        if ctx.options.workers is None
+        else ctx.options.workers
+    )
+    workers = validate_workers(raw_workers)
     return _run_repos_batch(repos, target_clients, ctx, workers)
 
 

@@ -8,6 +8,7 @@ from typing import Any
 
 from mygit.config import SafetyConfig
 from mygit.errors import ConfigError, ExitCode
+from mygit.fs_safety import atomic_write_text
 from mygit.safety import ensure_writable
 
 AGENT_MARKER_START = "<!-- MYGIT_AGENT_START -->"
@@ -95,13 +96,12 @@ def _merge_snippet(existing: str, snippet: str) -> tuple[str, str]:
 
 def _write_snippet_file(path: Path, snippet: str) -> str:
     if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f"{snippet}\n", encoding="utf-8")
+        atomic_write_text(path, f"{snippet}\n", mode=0o644)
         return "created"
     existing = path.read_text(encoding="utf-8")
     merged, status = _merge_snippet(existing, snippet)
     if status != "unchanged":
-        path.write_text(merged, encoding="utf-8")
+        atomic_write_text(path, merged, mode=0o644)
     return status
 
 

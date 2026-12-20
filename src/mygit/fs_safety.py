@@ -1,0 +1,148 @@
+"""Shared filesystem atomicity, O_NOFOLLOW reads, worker bounds, and porcelain parsing."""
+
+from __future__ import annotations
+
+import fcntl
+import os
+import stat
+import tempfile
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from pathlib import Path
+
+from mygit.errors import ConfigError
+
+TRUTHY_ENV = frozenset({"1", "true", "yes", "on"})
+MAX_WORKERS = 32
+_STRIP_ENV_EXACT = frozenset(
+    {
+        "UV_PUBLISH_TOKEN",
+        "CLOUDFLARE_API_TOKEN",
+        "GITHUB_TOKEN",
+        "GH_TOKEN",
+        "GITLAB_TOKEN",
+        "GIT_EXTERNAL_DIFF",
+    }
+)
+
+
+def validate_workers(workers: int, *, label: str = "workers") -> int:
+    """Enforce bounded concurrency (1..MAX_WORKERS) across thread pools."""
+    if isinstance(workers, bool) or workers < 1 or workers > MAX_WORKERS:
+        raise ConfigError(f"{label} must be between 1 and {MAX_WORKERS}.")
+    return workers
+
+
+def _is_sensitive_env_key(key: str) -> bool:
+    if key in _STRIP_ENV_EXACT:
+        return True
+    return key.startswith("MYGIT_") and key.endswith("_TOKEN")
+
+
+def strip_sensitive_env(source: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Copy process env excluding known ambient secret tokens and external diff hooks."""
+    base = os.environ if source is None else source
+    return {key: val for key, val in base.items() if not _is_sensitive_env_key(key)}
+
+
+def atomic_write_text(path: Path, content: str, *, mode: int = 0o600) -> None:
+    """Atomically write UTF-8 text via temp file + fchmod + fsync + os.replace."""
+    parent = path.parent
+    parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(parent))
+    try:
+        os.fchmod(fd, mode)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, path)
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+
+
+def read_regular_nofollow(path: Path) -> tuple[str, int]:
+    """Open regular file without following symlinks and return (content, perm_mode)."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(str(path), flags)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise OSError(f"Not a regular file: {path}")
+        mode = stat.S_IMODE(info.st_mode)
+        with os.fdopen(fd, "r", encoding="utf-8") as handle:
+            fd = -1
+            return handle.read(), mode
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
+def extract_bracket_metric(bracket: str, prefix: str) -> int:
+    """Parse integer metric like 'ahead 2' or 'behind 1' from porcelain header brackets."""
+    for part in bracket.split(","):
+        piece = part.strip()
+        if piece.startswith(prefix):
+            return int(piece.split()[1])
+    return 0
+
+
+def parse_ahead_behind(header: str) -> tuple[int, int]:
+    """Extract (ahead, behind) counts from a git status -b header line."""
+    if "[" not in header or "]" not in header:
+        return 0, 0
+    bracket = header.split("[", 1)[1].split("]", 1)[0]
+    return (
+        extract_bracket_metric(bracket, "ahead "),
+        extract_bracket_metric(bracket, "behind "),
+    )
+
+
+def _apply_porcelain_code(counts: dict[str, int], code: str) -> None:
+    if code == "??":
+        counts["untracked"] += 1
+        return
+    counts["staged"] += int(code[0] != " ")
+    counts["unstaged"] += int(code[1] != " ")
+
+
+def parse_porcelain_counts(lines: list[str]) -> dict[str, int]:
+    """Count staged, unstaged, and untracked entries from porcelain v1 lines."""
+    counts = {"staged": 0, "unstaged": 0, "untracked": 0}
+    for line in lines:
+        if len(line) >= 2:
+            _apply_porcelain_code(counts, line[:2])
+    return counts
+
+
+@contextmanager
+def locked_cache_path(
+    cache_parent: Path, lock_name: str, target_path: Path
+) -> Iterator[Path]:
+    """Ensure 0700 parent dir and acquire an exclusive non-symlink flock file."""
+    cache_parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(cache_parent, 0o700)
+    lock_path = cache_parent / f".{lock_name}.lock"
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(str(lock_path), flags, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield target_path
+    finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
+
+
+__all__ = [
+    "MAX_WORKERS",
+    "TRUTHY_ENV",
+    "atomic_write_text",
+    "extract_bracket_metric",
+    "locked_cache_path",
+    "parse_ahead_behind",
+    "parse_porcelain_counts",
+    "read_regular_nofollow",
+    "strip_sensitive_env",
+    "validate_workers",
+]

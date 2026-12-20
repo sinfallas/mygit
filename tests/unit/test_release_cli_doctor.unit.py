@@ -237,7 +237,14 @@ def test_req_038_doctor_ssh_agent_check(
         stdout="256 SHA256:aaa user@host (ED25519)\n4096 SHA256:bbb other@host (RSA)\n",
         stderr="",
     )
-    with patch("mygit.doctor.shutil.which", return_value="/usr/bin/ssh-add"):
+    import shutil
+
+    real_which = shutil.which
+
+    def which_ssh_add(name: str) -> str | None:
+        return "/usr/bin/ssh-add" if name == "ssh-add" else real_which(name)
+
+    with patch("mygit.doctor.shutil.which", side_effect=which_ssh_add):
         with patch("mygit.doctor.subprocess.run", return_value=loaded_proc):
             doc_pass = run_doctor(missing_cfg)
     agent_pass = next(c for c in doc_pass["checks"] if c["component"] == "ssh-agent")
@@ -251,14 +258,14 @@ def test_req_038_doctor_ssh_agent_check(
         stdout="The agent has no identities.\n",
         stderr="",
     )
-    with patch("mygit.doctor.shutil.which", return_value="/usr/bin/ssh-add"):
+    with patch("mygit.doctor.shutil.which", side_effect=which_ssh_add):
         with patch("mygit.doctor.subprocess.run", return_value=empty_proc):
             doc_empty = run_doctor(missing_cfg)
     agent_empty = next(c for c in doc_empty["checks"] if c["component"] == "ssh-agent")
     assert agent_empty["status"] == "SKIPPED"
 
     # 5. TimeoutExpired -> SKIPPED (never hangs or fails doctor)
-    with patch("mygit.doctor.shutil.which", return_value="/usr/bin/ssh-add"):
+    with patch("mygit.doctor.shutil.which", side_effect=which_ssh_add):
         with patch(
             "mygit.doctor.subprocess.run",
             side_effect=subprocess.TimeoutExpired(cmd=["ssh-add", "-l"], timeout=5),

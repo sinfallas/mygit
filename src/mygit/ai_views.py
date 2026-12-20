@@ -189,6 +189,9 @@ def _parse_numstat_output(
     return files, skipped
 
 
+_MAX_UNTRACKED_READ_BYTES = 1024 * 1024
+
+
 def _inspect_untracked_file(
     repo: Path, rel_path: str, *, include_lockfiles: bool
 ) -> tuple[str, dict[str, Any] | None]:
@@ -196,7 +199,8 @@ def _inspect_untracked_file(
         return "lockfile", None
     full = repo / rel_path
     try:
-        raw = full.read_bytes()
+        with full.open("rb") as handle:
+            raw = handle.read(_MAX_UNTRACKED_READ_BYTES)
     except OSError:
         return "ignore", None
     if b"\x00" in raw[:_BINARY_SNIFF_BYTES]:

@@ -255,6 +255,7 @@ def _handle_tag(
             remote=rel.remote,
             tag_prefix=rel.tag_prefix,
             max_bytes=int(args.max_bytes),
+            timeout_sec=config.defaults.git_timeout_sec,
         ),
         config.safety,
     )

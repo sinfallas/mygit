@@ -12,7 +12,16 @@ _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"gh[pousr]_[A-Za-z0-9_]{16,}"),
     re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),
     re.compile(r"glpat-[A-Za-z0-9_-]{16,}"),
-    re.compile(r"(?i)(authorization:\s*(?:bearer|token)\s+)\S+"),
+    re.compile(r"pypi-[A-Za-z0-9_-]{16,}"),
+    re.compile(r"AKIA[0-9A-Z]{16}"),
+    re.compile(r"xox[baprs]-[A-Za-z0-9-]{10,}"),
+    re.compile(r"AIza[0-9A-Za-z_-]{30,}"),
+    re.compile(r"sk-[A-Za-z0-9_-]{20,}"),
+    re.compile(
+        r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"
+    ),
+    re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----"),
+    re.compile(r"(?i)(authorization:\s*(?:bearer|token|basic)\s+)\S+"),
     re.compile(r"(?i)(private-token:\s*)\S+"),
     re.compile(r"(https?://[^/\s:@]+:)[^/\s@]+(@)"),
 )
@@ -102,3 +111,20 @@ def redact_secrets(text: str, extra_secrets: Sequence[str] = ()) -> str:
     for pattern in _SECRET_PATTERNS:
         sanitized = pattern.sub(_replace_match, sanitized)
     return sanitized
+
+
+def _redact_mapping(
+    mapping: dict[Any, Any], extra_secrets: Sequence[str]
+) -> dict[Any, Any]:
+    return {k: redact_value(v, extra_secrets) for k, v in mapping.items()}
+
+
+def redact_value(value: Any, extra_secrets: Sequence[str] = ()) -> Any:
+    """Recursively redact secrets inside strings, lists, and dicts."""
+    if isinstance(value, str):
+        return redact_secrets(value, extra_secrets)
+    if isinstance(value, dict):
+        return _redact_mapping(value, extra_secrets)
+    if isinstance(value, list):
+        return [redact_value(item, extra_secrets) for item in value]
+    return value

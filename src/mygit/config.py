@@ -39,10 +39,10 @@ from mygit.config_validation import (
     validate_safe_identifier as _validate_safe_identifier,
 )
 from mygit.errors import ConfigError
+from mygit.fs_safety import TRUTHY_ENV as _TRUTHY_ENV
+from mygit.fs_safety import read_regular_nofollow
 from mygit.http_client import redact_url
 from mygit.tokens import resolve_provider_token
-
-_TRUTHY_ENV = frozenset({"1", "true", "yes", "on"})
 
 
 def default_config_path() -> Path:
@@ -57,7 +57,9 @@ def default_config_path() -> Path:
 
 def check_config_permissions(path: Path) -> None:
     """Reject config.toml readable or writable by group/others (REQ-001)."""
-    mode = stat.S_IMODE(path.stat().st_mode)
+    mode = stat.S_IMODE(path.lstat().st_mode)
+    if stat.S_ISLNK(path.lstat().st_mode):
+        raise ConfigError(f"Refusing symlink config path: {path}")
     if mode & 0o077:
         raise ConfigError(
             f"Insecure permissions on {path} ({oct(mode)}): expected 0600.",
@@ -381,6 +383,22 @@ def _parse_mirrors(
     return tuple(items)
 
 
+def _read_config_toml(cfg_path: Path) -> dict[str, Any]:
+    try:
+        raw_text, mode = read_regular_nofollow(cfg_path)
+    except OSError as exc:
+        raise ConfigError(f"Failed to read {cfg_path}: {exc}") from exc
+    if mode & 0o077:
+        raise ConfigError(
+            f"Insecure permissions on {cfg_path} ({oct(mode)}): expected 0600.",
+            hint=f"Run: chmod 600 {cfg_path}",
+        )
+    try:
+        return tomllib.loads(raw_text)
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"Failed to read {cfg_path}: {exc}") from exc
+
+
 def load_config(path: Path | None = None, *, require_exists: bool = True) -> AppConfig:
     """Load and validate config.toml or return default baseline config (REQ-001)."""
     cfg_path = (path or default_config_path()).expanduser()
@@ -393,11 +411,7 @@ def load_config(path: Path | None = None, *, require_exists: bool = True) -> App
         return AppConfig(
             config_path=cfg_path, safety=SafetyConfig(read_only=_env_read_only())
         )
-    check_config_permissions(cfg_path)
-    try:
-        data = tomllib.loads(cfg_path.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError) as exc:
-        raise ConfigError(f"Failed to read {cfg_path}: {exc}") from exc
+    data = _read_config_toml(cfg_path)
     providers = _parse_providers(data.get("providers", {}))
     mirrors = _parse_mirrors(data.get("mirrors", []), providers)
     return AppConfig(

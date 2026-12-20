@@ -23,13 +23,15 @@ qa-lint:
 
 qa-unit:
 	@echo "🧪 [11X] Running Unit Tests and Branch Coverage >= 95% (Pytest + coverage.xml)..."
-	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" -e COVERAGE_FILE=/tmp/.coverage -e PYTHONPATH=/app/src $(SERVICE_NAME) bash -euo pipefail -c '\
+	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" -e COVERAGE_FILE=/app/.agents/.cache/coverage/.coverage -e PYTHONPATH=/app/src $(SERVICE_NAME) bash -euo pipefail -c '\
+		mkdir -p /app/.agents/.cache/coverage && rm -f /app/.agents/.cache/coverage/.coverage && \
 		pytest -q --tb=short -o cache_dir=/tmp/pytest-cache -m "not integration" --cov-report=xml:coverage.xml --cov-report=term-missing:skip-covered'
 
 qa-integration:
-	@echo "🧪 [11X] Running Local Integration Tests (bare Git repos + local HTTP mock)..."
-	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" -e COVERAGE_FILE=/tmp/.coverage -e PYTHONPATH=/app/src $(SERVICE_NAME) bash -euo pipefail -c '\
-		pytest -q --tb=short -o cache_dir=/tmp/pytest-cache -m "integration" --no-cov'
+	@echo "🧪 [11X] Running Local Integration Tests (bare Git repos + local HTTP mock, appended coverage)..."
+	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" -e COVERAGE_FILE=/app/.agents/.cache/coverage/.coverage -e PYTHONPATH=/app/src $(SERVICE_NAME) bash -euo pipefail -c '\
+		mkdir -p /app/.agents/.cache/coverage && \
+		pytest -q --tb=short -o cache_dir=/tmp/pytest-cache -m "integration" --cov-append --cov-report=xml:coverage.xml --cov-report=term-missing:skip-covered'
 
 qa-live-smoke:
 	@echo "🌐 [11X] Running Opt-In Live Sandbox Smoke Tests (requires MYGIT_LIVE_TEST=1; MYGIT_GITHUB_TOKEN optional)..."

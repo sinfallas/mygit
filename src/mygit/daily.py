@@ -11,6 +11,7 @@ from typing import Any
 
 from mygit.config import SafetyConfig
 from mygit.errors import ConfigError, ExitCode, MyGitError
+from mygit.fs_safety import validate_workers
 from mygit.git_runner import (
     GitRunOptions,
     is_git_repo,
@@ -177,8 +178,9 @@ def _exec_batch_children(
     handler: Callable[[Path], dict[str, Any]],
     workers: int,
 ) -> list[tuple[dict[str, Any], bool]]:
-    if workers > 1 and len(subdirs) > 1:
-        with ThreadPoolExecutor(max_workers=workers) as pool:
+    bounded = validate_workers(workers)
+    if bounded > 1 and len(subdirs) > 1:
+        with ThreadPoolExecutor(max_workers=bounded) as pool:
             return list(
                 pool.map(lambda child: _run_batch_child(child, handler), subdirs)
             )

@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from mygit.errors import MyGitError
+from mygit.fs_safety import TRUTHY_ENV as _TRUTHY_ENV
+from mygit.fs_safety import atomic_write_text
 from mygit.upgrade import (
     InstallInfo,
     detect_install_method,
@@ -21,7 +23,6 @@ from mygit.version import __version__
 
 UPDATE_CACHE_TTL_SEC = 86400
 _PASSIVE_TIMEOUT_SEC = 2
-_TRUTHY_ENV = frozenset({"1", "true", "yes", "on"})
 
 
 @dataclass(frozen=True)
@@ -85,9 +86,7 @@ def _write_cache(cache_path: Path, latest: str, now: float) -> None:
         payload = json.dumps(
             {"checked_at": now, "latest": latest}, separators=(",", ":")
         )
-        fd = os.open(str(cache_path), os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(payload)
+        atomic_write_text(cache_path, payload, mode=0o600)
     except OSError:
         return
 

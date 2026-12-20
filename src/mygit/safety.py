@@ -15,10 +15,14 @@ _CONTENT_SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("github_token", re.compile(r"gh[pousr]_[A-Za-z0-9_]{20,}")),
     ("github_pat", re.compile(r"github_pat_[A-Za-z0-9_]{20,}")),
     ("gitlab_token", re.compile(r"glpat-[A-Za-z0-9_-]{16,}")),
+    ("pypi_token", re.compile(r"pypi-[A-Za-z0-9_-]{16,}")),
+    ("slack_token", re.compile(r"xox[baprs]-[A-Za-z0-9-]{10,}")),
+    ("google_api_key", re.compile(r"AIza[0-9A-Za-z_-]{30,}")),
+    ("openai_or_api_key", re.compile(r"sk-[A-Za-z0-9_-]{20,}")),
     ("pem_private_key", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
     ("aws_access_key", re.compile(r"AKIA[0-9A-Z]{16}")),
 )
-_MAX_TEXT_SCAN_BYTES = 1024 * 1024
+_MAX_TEXT_SCAN_BYTES = 10 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -90,21 +94,35 @@ def _changed_paths(repo: Path) -> list[str]:
     return paths
 
 
-def _matches_secret_glob(rel_path: str, globs: tuple[str, ...]) -> bool:
+def matches_secret_glob(rel_path: str, globs: tuple[str, ...]) -> bool:
+    """Return True if a relative path or its basename matches any secret glob."""
     name = Path(rel_path).name
     return any(
         fnmatch.fnmatch(rel_path, pat) or fnmatch.fnmatch(name, pat) for pat in globs
     )
 
 
-def _scan_file_content(file_path: Path) -> str | None:
-    try:
-        raw = file_path.read_bytes()[:_MAX_TEXT_SCAN_BYTES]
-    except OSError:
-        return None
+def _matches_secret_glob(rel_path: str, globs: tuple[str, ...]) -> bool:
+    return matches_secret_glob(rel_path, globs)
+
+
+def _decode_scannable_text(raw: bytes) -> str | None:
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16", errors="ignore")
     if b"\x00" in raw:
         return None
-    text = raw.decode("utf-8", errors="ignore")
+    return raw.decode("utf-8", errors="ignore")
+
+
+def _scan_file_content(file_path: Path) -> str | None:
+    try:
+        with file_path.open("rb") as handle:
+            raw = handle.read(_MAX_TEXT_SCAN_BYTES)
+    except OSError:
+        return "unreadable_file"
+    text = _decode_scannable_text(raw)
+    if text is None:
+        return None
     for label, pattern in _CONTENT_SECRET_PATTERNS:
         if pattern.search(text):
             return label

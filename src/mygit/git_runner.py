@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import signal
 import subprocess  # nosec B404
 import sys
 import time
@@ -19,6 +20,7 @@ from mygit.errors import (
     MyGitError,
     redact_secrets,
 )
+from mygit.fs_safety import strip_sensitive_env
 
 _REMOTE_HELPER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*::")
 _UNSAFE_GIT_URL_RE = re.compile(r"(^-|[\x00-\x1f\x7f])")
@@ -121,7 +123,7 @@ def _inject_hardened_git_config(env: dict[str, str]) -> None:
 
 def build_git_env(options: GitRunOptions) -> dict[str, str]:
     """Build process environment for Git (non-TTY fail-fast, REQ-015)."""
-    env = dict(os.environ)
+    env = strip_sensitive_env()
     env.setdefault("LC_ALL", "C")
     _inject_hardened_git_config(env)
     non_tty = (
@@ -147,34 +149,44 @@ def _resolve_binary(name: str) -> str:
     return binary
 
 
+def _terminate_process_group(proc: subprocess.Popen[str]) -> None:
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:
+        proc.kill()
+    proc.communicate()
+
+
 def run_git(args: Sequence[str], options: GitRunOptions | None = None) -> GitResult:
-    """Execute a Git subcommand using argument lists and redact secrets on stderr."""
+    """Execute a Git subcommand in its own session and redact stdout/stderr secrets."""
     opts = options or GitRunOptions()
-    git_bin = _resolve_binary("git")
-    cmd = [git_bin, *args]
+    cmd = [_resolve_binary("git"), *args]
     env = build_git_env(opts)
     started = time.monotonic()
-    try:
-        completed = subprocess.run(  # noqa: S603  # nosec B603
-            cmd,
-            cwd=str(opts.cwd) if opts.cwd else None,
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=opts.timeout_sec,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as exc:
-        subcmd = args[0] if args else ""
-        raise AuthNetworkError(
-            f"Timed out ({opts.timeout_sec}s) running git {subcmd}.",
-            hint="Check network connectivity or increase defaults.git_timeout_sec.",
-        ) from exc
+    with subprocess.Popen(  # noqa: S603  # nosec B603
+        cmd,
+        cwd=str(opts.cwd) if opts.cwd else None,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    ) as proc:
+        try:
+            stdout, stderr = proc.communicate(timeout=opts.timeout_sec)
+        except subprocess.TimeoutExpired as exc:
+            _terminate_process_group(proc)
+            subcmd = args[0] if args else ""
+            raise AuthNetworkError(
+                f"Timed out ({opts.timeout_sec}s) running git {subcmd}.",
+                hint="Check network connectivity or increase defaults.git_timeout_sec.",
+            ) from exc
+        returncode = proc.returncode
     elapsed_ms = int((time.monotonic() - started) * 1000)
     return GitResult(
-        returncode=completed.returncode,
-        stdout=completed.stdout,
-        stderr=redact_secrets(completed.stderr, opts.secrets_to_redact),
+        returncode=returncode,
+        stdout=redact_secrets(stdout, opts.secrets_to_redact),
+        stderr=redact_secrets(stderr, opts.secrets_to_redact),
         duration_ms=elapsed_ms,
     )
 

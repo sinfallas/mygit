@@ -11,6 +11,7 @@ from typing import Any
 
 from mygit.config import AppConfig, ProviderConfig, build_ssh_url
 from mygit.errors import ConfigError, ExitCode
+from mygit.fs_safety import atomic_write_text
 from mygit.git_runner import (
     GitRunOptions,
     is_git_repo,
@@ -18,6 +19,7 @@ from mygit.git_runner import (
     run_git,
     run_git_checked,
 )
+from mygit.safety import ensure_writable
 
 
 @dataclass(frozen=True)
@@ -68,9 +70,7 @@ def _save_failed_remotes(state_file: Path, failed: list[str]) -> None:
         state_file.unlink(missing_ok=True)
         return
     payload = json.dumps({"failed_remotes": failed}, separators=(",", ":"))
-    fd = os.open(str(state_file), os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(payload)
+    atomic_write_text(state_file, payload, mode=0o600)
 
 
 def _validate_requested_remotes(
@@ -245,7 +245,9 @@ def _reconcile_existing_remote(
             "status": "conflict",
         }
     if not options.dry_run:
-        run_git_checked(["remote", "set-url", name, desired], GitRunOptions(cwd=repo))
+        run_git_checked(
+            ["remote", "set-url", "--", name, desired], GitRunOptions(cwd=repo)
+        )
     status = "would_update" if options.dry_run else "updated"
     return {"remote": name, "url": desired, "status": status}
 
@@ -265,7 +267,7 @@ def _sync_one_remote(
         )
     if not options.dry_run:
         run_git_checked(
-            ["remote", "add", provider.name, desired_url], GitRunOptions(cwd=repo)
+            ["remote", "add", "--", provider.name, desired_url], GitRunOptions(cwd=repo)
         )
     status = "would_add" if options.dry_run else "added"
     return {"remote": provider.name, "url": desired_url, "status": status}
@@ -279,6 +281,8 @@ def sync_local_remotes(
     repo: Path, config: AppConfig, options: RemoteSyncOptions
 ) -> dict[str, Any]:
     """Align local repository SSH remotes with config.toml (REQ-007)."""
+    if not options.dry_run:
+        ensure_writable(config.safety, "remotes sync")
     if not is_git_repo(repo):
         raise ConfigError(f"Directory is not a valid Git repository: {repo}")
     providers = _select_providers(config, options.providers)

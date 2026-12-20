@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import os
 import shutil
-import stat
 import subprocess  # nosec B404
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from mygit.errors import AuthNetworkError, ConfigError
+from mygit.fs_safety import read_regular_nofollow, strip_sensitive_env
 
 if TYPE_CHECKING:
     from mygit.config import ProviderConfig
@@ -19,19 +19,42 @@ TOKEN_CMD_TIMEOUT_SEC = 10
 
 def _read_token_file(path: Path) -> str:
     expanded = path.expanduser()
-    if not expanded.is_file():
+    try:
+        content, mode = read_regular_nofollow(expanded)
+    except OSError as exc:
         raise AuthNetworkError(
-            f"Configured token_file does not exist: {expanded}",
-            hint="Create the token file with mode 0600 or update config.toml.",
-        )
-    mode = stat.S_IMODE(expanded.stat().st_mode)
+            f"Configured token_file does not exist or is invalid: {expanded}",
+            hint="Create a regular token file with mode 0600 or update config.toml.",
+        ) from exc
     if mode & 0o077:
         raise ConfigError(
             f"Insecure permissions on token_file {expanded} ({oct(mode)}): expected 0600.",
             hint=f"Run: chmod 600 {expanded}",
         )
-    token = expanded.read_text(encoding="utf-8").strip().splitlines()
+    token = content.strip().splitlines()
     return token[0].strip() if token else ""
+
+
+def _exec_token_subprocess(
+    executable: str, cmd: tuple[str, ...]
+) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(  # noqa: S603  # nosec B603
+            [executable, *cmd[1:]],
+            capture_output=True,
+            text=True,
+            env=strip_sensitive_env(),
+            timeout=TOKEN_CMD_TIMEOUT_SEC,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise AuthNetworkError(
+            f"token_cmd '{cmd[0]}' timed out after {TOKEN_CMD_TIMEOUT_SEC}s."
+        ) from exc
+    except OSError as exc:
+        raise AuthNetworkError(
+            f"token_cmd '{cmd[0]}' failed to execute: {exc}"
+        ) from exc
 
 
 def _run_token_cmd(cmd: tuple[str, ...]) -> str:
@@ -41,16 +64,7 @@ def _run_token_cmd(cmd: tuple[str, ...]) -> str:
             f"token_cmd executable not found in PATH: {cmd[0]}",
             hint=f"Install '{cmd[0]}' or update token_cmd in config.toml.",
         )
-    try:
-        completed = subprocess.run(  # noqa: S603  # nosec B603
-            [executable, *cmd[1:]],
-            capture_output=True,
-            text=True,
-            timeout=TOKEN_CMD_TIMEOUT_SEC,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise AuthNetworkError(f"token_cmd failed to execute: {exc}") from exc
+    completed = _exec_token_subprocess(executable, cmd)
     if completed.returncode != 0:
         raise AuthNetworkError(
             f"token_cmd exited with status {completed.returncode}.",

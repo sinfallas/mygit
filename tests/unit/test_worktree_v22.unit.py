@@ -10,7 +10,7 @@ from helpers import git, init_bare_repo, init_local_repo
 
 from mygit.config import SafetyConfig
 from mygit.daily import wt_create, wt_list
-from mygit.errors import ConfigError, ExitCode, GuardrailError
+from mygit.errors import ConfigError, ExitCode, GuardrailError, MyGitError
 from mygit.git_runner import GitResult, GitRunOptions
 from mygit.worktree_ops import (
     WorktreeSeedOptions,
@@ -121,12 +121,8 @@ def test_req_029_enrich_worktree_entry_missing_and_edge_cases(
         "branch": "",
         "is_main": False,
     }
-    enriched_plain = enrich_worktree_entry(non_git_entry)
-    assert enriched_plain["missing"] is False
-    assert enriched_plain["dirty"] is False
-    assert enriched_plain["ahead"] == 0
-    assert enriched_plain["behind"] == 0
-    assert enriched_plain["counts"] == {"staged": 0, "unstaged": 0, "untracked": 0}
+    with pytest.raises(MyGitError, match="Failed to inspect worktree"):
+        enrich_worktree_entry(non_git_entry)
 
     def _fake_run_git(
         args: Sequence[str], options: GitRunOptions | None = None

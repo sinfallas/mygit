@@ -381,8 +381,8 @@ def test_timer_default_dir_and_unit_rendering(
         mygit_bin="/opt/bin/mygit",
     )
     svc_custom = render_service_unit(custom)
-    assert f"'{cfg_path}'" in svc_custom
-    assert svc_custom.rstrip().endswith("gh-to-gl")
+    assert f'"{cfg_path}"' in svc_custom
+    assert svc_custom.rstrip().endswith("-- gh-to-gl")
 
     tmr = render_timer_unit(custom)
     assert "OnCalendar=daily" in tmr
@@ -428,7 +428,7 @@ def test_timer_install_dry_run_and_real_install(tmp_path: Path) -> None:
         mygit_bin="/usr/bin/mygit",
     )
     preview = timer_install(dry_opts, SafetyConfig(read_only=True))
-    expected_exec = "ExecStart=/usr/bin/mygit mirror sync --quiet-ok backup"
+    expected_exec = "ExecStart=/usr/bin/mygit mirror sync --quiet-ok -- backup"
     assert preview["status"] == "would_install"
     assert preview["exit_code"] == int(ExitCode.OK)
     assert expected_exec in preview["service_unit"]
@@ -478,7 +478,7 @@ def test_timer_install_fallbacks_when_systemctl_unavailable(
     assert res["status"] == "installed_units_only"
     assert res["systemctl_enabled"] is False
     assert res["systemctl_detail"] == "systemctl not available"
-    assert res["exit_code"] == int(ExitCode.OK)
+    assert res["exit_code"] == int(ExitCode.PARTIAL_FAILURE)
     assert (unit_dir / SERVICE_UNIT_NAME).is_file()
     assert (unit_dir / TIMER_UNIT_NAME).is_file()
 
@@ -490,6 +490,7 @@ def test_timer_install_fallbacks_when_systemctl_unavailable(
     res2 = timer_install(opts, SafetyConfig(), systemctl_runner=enable_fails)
     assert res2["status"] == "installed_units_only"
     assert res2["systemctl_detail"] == "unit failed to enable"
+    assert res2["exit_code"] == int(ExitCode.PARTIAL_FAILURE)
 
 
 def test_run_systemctl_subprocess_branches(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -521,7 +522,7 @@ def test_run_systemctl_subprocess_branches(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr("mygit.timer.subprocess.run", raise_timeout)
     assert timer_mod._run_systemctl(["daemon-reload"]) == (
         False,
-        "systemctl not available",
+        "systemctl timed out after 15s",
     )
 
 

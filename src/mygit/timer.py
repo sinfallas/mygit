@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import re
-import shlex
 import shutil
 import subprocess  # nosec B404
 from collections.abc import Callable
@@ -14,6 +13,7 @@ from typing import Any
 
 from mygit.config import SafetyConfig
 from mygit.errors import ConfigError, ExitCode
+from mygit.fs_safety import atomic_write_text
 from mygit.safety import ensure_writable
 
 SERVICE_UNIT_NAME = "mygit-mirror.service"
@@ -63,6 +63,13 @@ def _resolve_mygit_bin(options: TimerInstallOptions) -> str:
     return detected if detected else "mygit"
 
 
+def _escape_systemd_arg(value: str) -> str:
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
+    if any(ch in value for ch in (" ", "\t", '"', "'", "\\")):
+        return f'"{escaped}"'
+    return escaped
+
+
 def _build_exec_start(options: TimerInstallOptions) -> str:
     parts = [_resolve_mygit_bin(options), "mirror", "sync", "--quiet-ok"]
     if options.config_path is not None:
@@ -70,8 +77,10 @@ def _build_exec_start(options: TimerInstallOptions) -> str:
         parts.extend(["--config", _validate_unit_value("config_path", raw_cfg)])
     pipe = _validate_unit_value("pipeline", options.pipeline).strip()
     if pipe:
-        parts.append(pipe)
-    return " ".join(shlex.quote(part) for part in parts)
+        if pipe.startswith("-"):
+            raise ConfigError(f"Invalid timer pipeline name: '{pipe}'.")
+        parts.extend(["--", pipe])
+    return " ".join(_escape_systemd_arg(part) for part in parts)
 
 
 def render_service_unit(options: TimerInstallOptions) -> str:
@@ -116,7 +125,9 @@ def _default_systemctl(args: list[str]) -> tuple[bool, str]:
             timeout=SYSTEMCTL_TIMEOUT_SEC,
             check=False,
         )
-    except (OSError, subprocess.TimeoutExpired):
+    except subprocess.TimeoutExpired:
+        return False, f"systemctl timed out after {SYSTEMCTL_TIMEOUT_SEC}s"
+    except OSError:
         return False, "systemctl not available"
     output = (completed.stdout or completed.stderr).strip()
     return completed.returncode == 0, output
@@ -131,8 +142,7 @@ def _run_systemctl(
 
 
 def _write_unit_file(path: Path, content: str) -> None:
-    path.write_text(content, encoding="utf-8")
-    os.chmod(path, 0o644)
+    atomic_write_text(path, content, mode=0o644)
 
 
 def _activate_timer(systemctl_runner: SystemctlRunner | None) -> tuple[bool, str]:
@@ -167,6 +177,7 @@ def timer_install(
     _write_unit_file(service_path, service_text)
     _write_unit_file(timer_path, timer_text)
     enabled, detail = _activate_timer(systemctl_runner)
+    code = ExitCode.OK if enabled else ExitCode.PARTIAL_FAILURE
     return {
         "status": "installed" if enabled else "installed_units_only",
         "unit_dir": str(udir),
@@ -174,7 +185,7 @@ def timer_install(
         "timer_path": str(timer_path),
         "systemctl_enabled": enabled,
         "systemctl_detail": detail,
-        "exit_code": int(ExitCode.OK),
+        "exit_code": int(code),
     }
 
 
@@ -234,6 +245,7 @@ def timer_remove(
     )
     removed = _remove_unit_files(udir)
     reloaded, reload_detail = _run_systemctl(["daemon-reload"], systemctl_runner)
+    code = ExitCode.OK if (disabled and reloaded) else ExitCode.PARTIAL_FAILURE
     return {
         "status": "removed" if removed else "absent",
         "unit_dir": str(udir),
@@ -241,7 +253,7 @@ def timer_remove(
         "systemctl_disabled": disabled,
         "systemctl_reloaded": reloaded,
         "systemctl_detail": disable_detail or reload_detail,
-        "exit_code": int(ExitCode.OK),
+        "exit_code": int(code),
     }
 
 

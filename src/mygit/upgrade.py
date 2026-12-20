@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import subprocess  # nosec B404
 import sys
 from collections.abc import Callable
@@ -12,6 +11,7 @@ from typing import Any
 
 from mygit.config import SafetyConfig
 from mygit.errors import AuthNetworkError, ConfigError, ExitCode, MyGitError
+from mygit.fs_safety import strip_sensitive_env
 from mygit.http_client import (
     HttpRequestSpec,
     HttpResponse,
@@ -158,7 +158,7 @@ def fetch_latest_pypi_version(
 
 
 def _default_run_command(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-    env = dict(os.environ)
+    env = strip_sensitive_env()
     env.setdefault("PIP_DISABLE_PIP_VERSION_CHECK", "1")
     return subprocess.run(  # noqa: S603  # nosec B603
         cmd,

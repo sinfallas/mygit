@@ -5,14 +5,26 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess  # nosec B404
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from mygit.config import AppConfig, ProviderConfig, default_config_path, load_config
-from mygit.errors import ConfigError, ExitCode, MyGitError
+from mygit.config import (
+    AppConfig,
+    ProviderConfig,
+    SafetyConfig,
+    default_config_path,
+    load_config,
+)
+from mygit.config_validation import validate_safe_identifier
+from mygit.errors import ConfigError, ExitCode, MyGitError, redact_secrets
+from mygit.fs_safety import atomic_write_text
 from mygit.git_runner import run_git
 from mygit.providers import ProviderClient, create_provider_client
+from mygit.safety import ensure_writable
+
+_MAX_DOCTOR_PROBE_BUDGET_SEC = 60.0
 
 DEFAULT_CONFIG_TEMPLATE = """# Declarative mygit v2 configuration (required permissions: 0600)
 # Documentation: https://mygit.sinfallas.org/guides/configuration/
@@ -72,9 +84,14 @@ ClientFactory = Callable[[ProviderConfig, int], ProviderClient]
 
 
 def init_config_file(
-    path: Path | None = None, *, force: bool = False
+    path: Path | None = None,
+    *,
+    force: bool = False,
+    safety: SafetyConfig | None = None,
 ) -> dict[str, Any]:
     """Create config.toml template with strict 0600 permissions (REQ-013)."""
+    if safety is not None:
+        ensure_writable(safety, "init")
     target = (path or default_config_path()).expanduser()
     if target.exists() and not force:
         raise ConfigError(
@@ -83,10 +100,7 @@ def init_config_file(
         )
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(target.parent, 0o700)
-    fd = os.open(str(target), os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(DEFAULT_CONFIG_TEMPLATE)
-    os.chmod(target, 0o600)
+    atomic_write_text(target, DEFAULT_CONFIG_TEMPLATE, mode=0o600)
     return {"path": str(target), "mode": "0600", "status": "created"}
 
 
@@ -177,6 +191,8 @@ def probe_ssh(provider: ProviderConfig, timeout_sec: int = 10) -> dict[str, Any]
             "status": "FAIL",
             "detail": "Executable 'ssh' not found in PATH.",
         }
+    validate_safe_identifier(provider.ssh_user, "ssh_user", forbid_colon=True)
+    validate_safe_identifier(provider.git_host, "git_host")
     cmd = [
         ssh_bin,
         "-T",
@@ -186,6 +202,7 @@ def probe_ssh(provider: ProviderConfig, timeout_sec: int = 10) -> dict[str, Any]
         "BatchMode=yes",
         "-o",
         f"ConnectTimeout={timeout_sec}",
+        "--",
         f"{provider.ssh_user}@{provider.git_host}",
     ]
     try:
@@ -220,7 +237,7 @@ def _check_provider_api(
         return {
             "component": f"api:{provider.name}",
             "status": "PASS",
-            "detail": str(info),
+            "detail": redact_secrets(str(info)),
         }
     except MyGitError as exc:
         return {
@@ -237,7 +254,17 @@ def _check_providers(
     factory: ClientFactory,
 ) -> list[dict[str, Any]]:
     checks: list[dict[str, Any]] = []
+    deadline = time.monotonic() + _MAX_DOCTOR_PROBE_BUDGET_SEC
     for provider in config.providers.values():
+        if time.monotonic() >= deadline:
+            checks.append(
+                {
+                    "component": f"provider:{provider.name}",
+                    "status": "SKIPPED",
+                    "detail": "Global doctor probe timeout budget exhausted",
+                }
+            )
+            continue
         checks.append(ssh_probe(provider))
         checks.append(
             _check_provider_api(provider, config.defaults.http_timeout_sec, factory)
