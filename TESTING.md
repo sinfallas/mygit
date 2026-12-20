@@ -1,4 +1,4 @@
-# 🛡️ Testing Strategy & Verification Matrix (TESTING.md) — mygit (`v2.4.0`)
+# 🛡️ Testing Strategy & Verification Matrix (TESTING.md) — mygit (`v2.5.0`)
 
 - **QA-11X Tier:** `standard`
 - **Detected Stacks:** `python` (pure Python 3.11+ stdlib)

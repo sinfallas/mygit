@@ -4,7 +4,12 @@ All notable changes to **mygit** are documented in this file (Keep a Changelog /
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-19
+
 ### Added
+- **Hardened QA & testing coverage (`tests/bats/`, `tests/fixtures/`, `scripts/verify-docs-site.py`):**
+  - Added BATS shell/hook test suite (`tests/bats/scripts.bats`, `make qa-bats`), trimodal Virgin/Nominal/Degraded fixtures (`tests/fixtures/trimodal_fixtures.py`), opt-in `make qa-mutation`, and combined unit + integration branch coverage (`--cov-append`, `98.21%`).
+  - Added rendered EN/ES HTML, a11y, `x-default`, CSP (`object-src 'none'`), and headless Chromium verification script (`scripts/verify-docs-site.py`, `make docs-a11y`).
 - **Zensical static documentation site, LLM index & Cloudflare Pages deployer (`REQ-042`–`REQ-049`):**
   - Added `zensical.toml` (`site_url = "https://mygit.sinfallas.org/"`, `docs_dir = "website/docs"`, isolated from `docs/specs/`) with 11 English documentation pages covering Installation, Quick Start, Why `mygit`, Declarative Configuration, Multi-Forge Mirroring, SemVer Releases & Worktrees, Command Reference, Semantic Exit Codes, Testing & Security, and the AI Coding Agent Playbook.
   - Added Spanish (`/es/`) bilingual documentation (`zensical.es.toml`, 11 translated pages in `website/docs-es/`, byte-identical WCAG/zero-CLS `stylesheets/extra.css`, `[[project.extra.alternate]]` canonical URLs, per-page header language switcher in `website/overrides/partials/alternate.html`, `hreflang="x-default"` in `website/overrides/main.html`, dual sitemaps in `robots.txt`, `/es/assets/*` immutable caching in `_headers`, offline `docs-build-es` / loopback `docs-serve-es` Docker services, and automated 1:1 parity + deploy verification while keeping `llms.txt`/`llms-full.txt` strictly English at `/`).
@@ -17,6 +22,17 @@ All notable changes to **mygit** are documented in this file (Keep a Changelog /
 - Expanded both English (`website/docs/guides/configuration.md`) and Spanish (`website/docs-es/guides/configuration.md`) configuration documentation with complete section-by-section tables (types, defaults, validation constraints, and behavior) for `[defaults]`, `[safety]`, `[worktree]`, `[release]`, `[notifications]`, `[providers.*]`, `[[mirrors]]`, and all environment variables, including minimal `0600` setup instructions for tuning `git_timeout_sec` on repositories with long `pre-push` hooks, and aligned CLI flags and timeout guidance across Quick Start, Mirroring, Releases & Worktrees, Command Reference, Exit Codes, and AI Agent Playbook.
 - Streamlined `README.md` (`<= 160` lines) with canonical bilingual `https://mygit.sinfallas.org/` (English) and `https://mygit.sinfallas.org/es/` (Spanish) documentation links for GitHub and PyPI, updated `Homepage` to `https://mygit.sinfallas.org/` in `pyproject.toml` (plus `Documentation`) and `debian/control`, and added documentation links in `mygit --help`, `mygit init` (`config.toml` template), and `mygit agent-init` (`/llms.txt`).
 - Documented `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` placeholders in `.env.example`, and excluded `site/` in `.gitignore` and `.trivy.yaml`.
+- Hardened infrastructure scripts (`scripts/verificar-secretos.sh`, `scripts/auditar-infra.sh`, `scripts/generar-sbom-cyclonedx.sh`, `scripts/limpieza.sh`, `scripts/deploy-cloudflare.sh`, `scripts/publish-pypi.sh`), `docker-compose.qa.yml` (`read_only: true` + `tmpfs`), `lefthook.yml`, `pyproject.toml`, and Debian packaging (`debian/clean`, `debian/rules`, `debian/preinst`, `debian/copyright`).
+
+### Security
+- Extracted `src/mygit/http_client.py` enforcing same-origin pagination, response/page caps (`16 MiB` / `200` pages), and link-local metadata SSRF blocking (`169.254.0.0/16`, `fd00:ec2::254`, `metadata.google.internal`, `metadata.goog`, `instance-data`).
+- Extracted `src/mygit/config_validation.py` enforcing strict TOML types (no fail-open `bool()`), slug/path/identifier validation, and `safe_repo_child_path`.
+- Hardened `git_runner.py` (`validate_git_url` blocking `-`, `<helper>::`, `file://`, and control chars; `protocol.ext.allow=never`; `core.fsmonitor=false`; `--` separators) and `mirror.py` / `providers/{gitlab,forgejo}.py` to fail closed (`ExitCode.GUARDRAIL_BLOCKED = 6`) on private-to-public mirrors, missing GitLab `namespace_id`, or Forgejo org `404`.
+- Hardened `fs_safety.py`, `config.py`, `tokens.py`, `worktree_ops.py`, `safety.py`, `errors.py`, and `reporting.py` with `O_NOFOLLOW`, atomic `0600` writes, `flock` cache locking, symlink-safe secret-glob checks, fail-closed `unreadable_file`, and expanded recursive secret redaction.
+
+### Fixed
+- Terminated timed-out Git subprocess groups via `Popen(..., start_new_session=True)` + `os.killpg`, stripped sensitive environment variables from subprocesses, propagated `timeout_sec`, and returned `ExitCode.PARTIAL_FAILURE = 5` from `timer_install` / `timer_remove` on `systemctl` failures (with systemd escaping and `--`).
+- Extracted `src/mygit/cli_daily_handlers.py` and fixed `status_views.py` error handling, `remotes.py` / `cli.py` config loading, and `website/overrides/{main,partials/alternate}.html` (`x-default`, a11y).
 
 ## [2.4.0] - 2026-12-17
 

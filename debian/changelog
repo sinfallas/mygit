@@ -1,3 +1,18 @@
+mygit (2.5.0-1) unstable; urgency=medium
+
+  * Harden config parsing, HTTP pagination (same-origin + link-local metadata
+    SSRF blocks), Git URL validation, and fail-closed mirroring/provider guards
+    (ExitCode.GUARDRAIL_BLOCKED = 6 on private-to-public or missing org/namespace).
+  * Harden subprocess timeout kill (process group killpg), filesystem atomicity
+    (O_NOFOLLOW + 0600 atomic writes + flock), secret redaction, and timer exit
+    codes (ExitCode.PARTIAL_FAILURE = 5 on systemctl failure).
+  * Harden shell/CI scripts, Debian packaging (debian/clean, debian/rules tests,
+    debian/preinst guard, debian/copyright MIT stanza), and add BATS/trimodal
+    QA suites.
+  * Add bilingual Zensical documentation site and verification scripts.
+
+ -- Jesus Palencia <sinfallas@gmail.com>  Sat, 19 Dec 2026 21:18:59 -0400
+
 mygit (2.4.0-1) unstable; urgency=medium
 
   * Improve human ergonomics with concise readable output for status-all,
