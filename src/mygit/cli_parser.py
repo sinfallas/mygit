@@ -284,7 +284,7 @@ def build_parser() -> _MyGitParser:
     parser = _MyGitParser(
         prog="mygit",
         description="Pure Python stdlib CLI for Git automation, multi-remote pushes, mirroring, and AI agents.",
-        epilog="Documentation: https://mygit.sinfallas.org/",
+        epilog="Documentation: https://docs-11x.tecnoconsultores.net/mygit/",
     )
     parser.add_argument("--version", action="version", version=f"mygit {__version__}")
     parser.add_argument(

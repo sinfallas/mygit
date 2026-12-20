@@ -1,8 +1,6 @@
-.PHONY: qa-lint qa-unit qa-integration qa-bats qa-mutation qa-live-smoke qa-ci certify qa-all clean-cache clean qa-clean \
-	docs-llms docs-build docs-serve docs-serve-es docs-a11y docs-check docs-deploy docs-clean
+.PHONY: qa-lint qa-unit qa-integration qa-bats qa-mutation qa-live-smoke qa-ci certify qa-all clean-cache clean qa-clean
 
 COMPOSE_FILE ?= docker-compose.qa.yml
-DOCS_COMPOSE_FILE ?= docker-compose.docs.yml
 SERVICE_NAME ?= qa-backend
 PROJECT_DIR ?= $(CURDIR)
 QA_UID ?= $(shell id -u)
@@ -14,8 +12,8 @@ qa-lint:
 	@echo "🔍 [11X] Running Ruff, Mypy --strict, Radon Grade A CC/MI, and Bandit SAST..."
 	@[ ! -x ./scripts/verificar-secretos.sh ] || ./scripts/verificar-secretos.sh
 	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" $(SERVICE_NAME) bash -euo pipefail -c '\
-		ruff check src/ tests/ scripts/verify-docs-site.py && \
-		ruff format --check src/ tests/ scripts/verify-docs-site.py && \
+		ruff check src/ tests/ && \
+		ruff format --check src/ tests/ && \
 		mypy --strict --cache-dir=/tmp/mypy-cache src/ && \
 		cc_out="$$(radon cc --min B -s src/)" && if [ -n "$$cc_out" ]; then echo "$$cc_out" >&2; exit 1; fi && \
 		mi_out="$$(radon mi --min B -s src/)" && if [ -n "$$mi_out" ]; then echo "$$mi_out" >&2; exit 1; fi && \
@@ -70,50 +68,3 @@ clean: clean-cache
 	@if [ -x ./scripts/limpieza.sh ]; then ./scripts/limpieza.sh; fi
 
 qa-clean: clean
-
-docs-llms:
-	@echo "📚 [DOCS] Generating deterministic llms.txt & llms-full.txt..."
-	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" $(SERVICE_NAME) \
-		python3 scripts/generate-llms-txt.py --config zensical.toml
-
-docs-build: docs-llms
-	@echo "🏗️  [DOCS] Building EN (/) and ES (/es/) static documentation sites offline via Zensical Docker..."
-	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(DOCS_COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" docs-build
-	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(DOCS_COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" docs-build-es
-	@if [ -f website/docs/_headers ] && [ ! -f site/_headers ]; then cp website/docs/_headers site/_headers; fi
-	@rm -rf .cache
-
-docs-serve: docs-llms
-	@echo "🌐 [DOCS] Serving live English preview at http://127.0.0.1:8000 (Ctrl+C to stop)..."
-	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(DOCS_COMPOSE_FILE)" run --rm --service-ports -u "$(QA_UID):$(QA_GID)" docs-serve
-
-docs-serve-es:
-	@echo "🌐 [DOCS] Serving live Spanish preview at http://127.0.0.1:8000 (Ctrl+C to stop)..."
-	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(DOCS_COMPOSE_FILE)" run --rm --service-ports -u "$(QA_UID):$(QA_GID)" docs-serve-es
-
-docs-a11y:
-	@echo "🌐 [DOCS] Checking rendered EN/ES HTML, a11y, x-default, CSP, and headless Chromium..."
-	@docker run --rm --restart=no --network none --cap-drop=ALL --security-opt=no-new-privileges:true \
-		--memory=1g --pids-limit=256 \
-		-u "$(QA_UID):$(QA_GID)" -e HOME=/tmp \
-		-v "$(PROJECT_DIR):/app:ro" -w /app \
-		mcr.microsoft.com/playwright:v1.52.0-noble@sha256:a021500a801bab0611049217ffad6b9697d827205c15babb86a53bc1a61c02d5 \
-		python3 scripts/verify-docs-site.py
-
-docs-check:
-	@echo "✅ [DOCS] Verifying llms.txt freshness, EN/ES site/ integrity, and Cloudflare dry-run..."
-	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" $(SERVICE_NAME) bash -euo pipefail -c '\
-		python3 scripts/generate-llms-txt.py --config zensical.toml --check && \
-		for f in site/index.html site/es/index.html site/_headers site/llms.txt site/llms-full.txt site/robots.txt site/sitemap.xml site/es/sitemap.xml; do \
-			test -s "$$f" || { echo "Missing or empty docs artifact: $$f" >&2; exit 1; }; \
-		done && \
-		if find site \( -path "site/specs*" -o -name "*.spec.md" -o -name "*.spec.html" \) | grep -q .; then \
-			echo "Internal specs leaked into site/" >&2; exit 1; \
-		fi'
-	@./scripts/deploy-cloudflare.sh --dry-run
-
-docs-deploy:
-	@./scripts/deploy-cloudflare.sh --production --build
-
-docs-clean:
-	@rm -rf site .cache

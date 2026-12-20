@@ -1,9 +1,0 @@
-{
-  "name": "mygit-cloudflare-deployer",
-  "version": "1.0.0",
-  "private": true,
-  "description": "Isolated Wrangler deployer for mygit documentation on Cloudflare Pages",
-  "dependencies": {
-    "wrangler": "^4.0.0"
-  }
-}

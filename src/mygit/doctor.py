@@ -27,7 +27,7 @@ from mygit.safety import ensure_writable
 _MAX_DOCTOR_PROBE_BUDGET_SEC = 60.0
 
 DEFAULT_CONFIG_TEMPLATE = """# Declarative mygit v2 configuration (required permissions: 0600)
-# Documentation: https://mygit.sinfallas.org/guides/configuration/
+# Documentation: https://docs-11x.tecnoconsultores.net/mygit/guides/configuration/
 [defaults]
 workers = 4
 git_timeout_sec = 300

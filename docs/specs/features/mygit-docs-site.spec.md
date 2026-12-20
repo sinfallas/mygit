@@ -1,46 +1,34 @@
-# Feature Spec: mygit Static Documentation Site, LLM Index & Cloudflare Pages Deploy (Zensical)
+# Feature Spec: mygit Canonical Documentation Consolidation (`docs-11x`)
 
 - **Spec-ID:** SPEC-MYGIT-DOCS-SITE
 - **Status:** APPROVED
 - **Origin:** FORWARD
-- **Scope:** `zensical.toml`, `zensical.es.toml`, `website/docs/`, `website/docs-es/`, `website/overrides/`, `website/deployer/`, `wrangler.toml`, `scripts/generate-llms-txt.py`, `scripts/deploy-cloudflare.sh`, `docker-compose.docs.yml`, `Makefile`, `README.md`, `pyproject.toml`, `debian/control`, `.env.example`
-- **Updated:** 2026-12-18
+- **Scope:** `README.md`, `pyproject.toml`, `debian/control`, `src/mygit/cli_parser.py`, `src/mygit/doctor.py`, `src/mygit/agent_init.py`, `Makefile`, `TESTING.md`, `.env.example`, `.gitignore`, `tests/unit/test_docs_site.unit.py`, `tests/bats/scripts.bats`
+- **Updated:** 2026-12-20
 
 ## 1. Requirements (EARS)
 
-- **REQ-042** `[MUST]` (`Ubiquitous`): THE SYSTEM SHALL configure a Zensical documentation site in `zensical.toml` with `site_url = "https://mygit.sinfallas.org/"`, `docs_dir = "website/docs"`, `site_dir = "site"`, light/dark theme toggle, instant navigation, code copy buttons, and explicit `nav` covering Home, Installation, Quick Start, Why mygit, Configuration, Mirroring, Releases & Worktrees, Command Reference, Exit Codes, Testing & Security, and AI Agent Playbook while keeping `docs/specs/` completely outside `docs_dir`. IF any page declared in `nav` is missing from `website/docs/`, THEN build validation SHALL fail with a non-zero exit code.
-- **REQ-043** `[MUST]` (`Event-driven`): WHEN running `scripts/generate-llms-txt.py` (pure Python 3.11+ stdlib reading `zensical.toml` and `website/docs/`), THE SYSTEM SHALL deterministically generate `website/docs/llms.txt` (`<= 4096 bytes`, canonical `https://mygit.sinfallas.org/` URLs) and `website/docs/llms-full.txt` (concatenated public Markdown in `nav` order with zero internal `docs/specs/` content). IF `--check` is passed and either generated file is missing or differs from current Markdown sources, THEN THE SYSTEM SHALL exit with code `1` without mutating files.
-- **REQ-044** `[MUST]` (`Ubiquitous`): THE SYSTEM SHALL streamline `README.md` (`<= 160` lines) into a concise repository and PyPI overview (value proposition, quick install for PPA/PyPI/source, everyday cheat sheet, minimal AI agent discovery snippet, and absolute `https://mygit.sinfallas.org/` links for full documentation and `/llms.txt`), and SHALL update `Homepage` to `https://mygit.sinfallas.org/` in `pyproject.toml` (plus `Documentation`) and `debian/control`. IF `README.md` contains broken relative links into `website/docs/`, THEN documentation tests SHALL fail.
-- **REQ-045** `[MUST]` (`Event-driven`): WHEN running `make docs-build` or `make docs-serve`, THE SYSTEM SHALL execute Zensical inside a non-root ephemeral Docker container defined in `docker-compose.docs.yml` using a SHA-256 digest-pinned `zensical/zensical` image, `cap_drop: [ALL]`, `no-new-privileges:true`, `read_only: true`, memory/PID limits, `network_mode: none` for `docs-build`, and loopback-only `127.0.0.1:8000:8000` binding for `docs-serve` with zero `.github/workflows/` CI files. IF the offline build produces missing `site/index.html`, `site/_headers`, `site/llms.txt`, `site/llms-full.txt`, or leaks any `docs/specs/` file into `site/`, THEN `make docs-check` SHALL exit non-zero.
-- **REQ-046** `[MUST]` (`Ubiquitous`): THE SYSTEM SHALL exclude generated `site/` output from Git tracking (`.gitignore`) and Trivy scans (`.trivy.yaml`), and SHALL provide `make docs-clean` to remove `site/` cleanly without affecting source Markdown or QA reports.
-- **REQ-047** `[MUST]` (`Unwanted`): IF any Markdown page under `website/docs/` contains a broken internal relative link, references internal `docs/specs/` files, or contains unredacted credential patterns, THEN static documentation unit verification SHALL fail before certification.
-- **REQ-048** `[MUST]` (`Event-driven`): WHEN preparing or executing a Cloudflare Pages deployment (`wrangler.toml` with `name = "mygit"` and `pages_build_output_dir = "site"`, Cloudflare `_headers` shipped into `site/_headers` with OWASP security headers plus `text/plain; charset=utf-8` for `/llms.txt` and `/llms-full.txt`, `website/deployer/Dockerfile` pinned by `@sha256` with lockfile-frozen Wrangler install and pre-created `/app/.wrangler`, `scripts/deploy-cloudflare.sh`, `make docs-deploy`, and `.env.example` template), THE SYSTEM SHALL support `--dry-run`, `--preview`, and `--production` modes inside a non-root `read_only: true` Docker container (`cap_drop: ALL`, `no-new-privileges:true`, `tmpfs` `/tmp` and `/app/.wrangler`, `:ro` site mount, tokens passed strictly via env vars). IF the env file has group/world permissions (`mode & 0o077 != 0`) or required `site/` artifacts (`index.html`, `es/index.html`, `_headers`, `llms.txt`, `llms-full.txt`) are missing, THEN `scripts/deploy-cloudflare.sh` SHALL abort with exit code `2` before invoking Docker or contacting Cloudflare.
-- **REQ-049** `[MUST]` (`Ubiquitous`): THE SYSTEM SHALL provide a bilingual static documentation site with English as the canonical primary locale at `/` (`zensical.toml`, `website/docs/` -> `site/`) and Spanish at `/es/` (`zensical.es.toml`, `website/docs-es/` -> `site/es/`, `language = "es"`, identical PageSpeed/WCAG theme settings, `font = false`, `anchor_linenums = false`, and byte-identical `stylesheets/extra.css`), configured with `[[project.extra.alternate]]` absolute canonical links, a per-page header language switcher (`website/overrides/partials/alternate.html`), `hreflang="x-default"` fallback, dual sitemaps in `robots.txt`, `/es/assets/*` immutable caching in `_headers`, offline Docker `docs-build-es` / loopback `docs-serve-es` services, and English-only `llms.txt`/`llms-full.txt` at `/`. IF any relative page path in `zensical.toml` is missing from `zensical.es.toml`, `website/docs-es/` contains broken internal links or spec/secret leaks, or `site/es/index.html` is absent after `make docs-build`, THEN unit tests and `make docs-check` SHALL fail with a non-zero exit code.
+- **REQ-044** `[MUST]` (`Ubiquitous`): THE SYSTEM SHALL streamline `README.md` (`<= 160` lines) into a concise repository and PyPI overview linking to the canonical unified `docs-11x` portal (`https://docs-11x.tecnoconsultores.net/mygit/` EN, `https://docs-11x.tecnoconsultores.net/es/mygit/` ES, `https://docs-11x.tecnoconsultores.net/llms.txt`, `https://docs-11x.tecnoconsultores.net/llms-full.txt`), SHALL set `Homepage` and `Documentation` to `https://docs-11x.tecnoconsultores.net/mygit/` in `pyproject.toml` and `debian/control`, and SHALL emit `docs-11x` canonical URLs in `mygit --help`, `mygit init`, and `mygit agent-init`. IF `README.md` or CLI templates contain deprecated `mygit.sinfallas.org` links, broken relative links into `website/` or `docs/`, or leftover standalone Zensical/Cloudflare Pages artifacts (`website/`, `zensical*.toml`, `wrangler.toml`, `docker-compose.docs.yml`, `scripts/deploy-cloudflare.sh`, `scripts/generate-llms-txt.py`, `scripts/verify-docs-site.py`), THEN static unit verification SHALL fail.
+
+### Retired Standalone Site Requirements (`REQ-042`, `REQ-043`, `REQ-045`–`REQ-049`)
+
+- Retired standalone Zensical build, `llms.txt` generator, and Cloudflare Pages deployer inside `sinfallas/mygit` after consolidating all 11 EN + 11 ES pages into `tecno-consultores/docs-11x` (`https://docs-11x.tecnoconsultores.net/mygit/`) with permanent Cloudflare `301` redirects from `mygit.sinfallas.org`.
 
 ## 2. Out of Scope (Anti-YAGNI)
 
-- GitHub Actions workflows or cloud CI/CD pipelines (all builds, QA, and Cloudflare deployments run strictly locally via ephemeral Docker).
-- Automated Cloudflare DNS/TLS provisioning, custom domain binding via API, or committing real `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` values (tokens stay strictly in local `0600` `.env.cloudflare` or caller environment).
-- Executing a live production Cloudflare Pages upload automatically during QA or commit (deployment only happens when the maintainer explicitly runs `make docs-deploy` / `./scripts/deploy-cloudflare.sh`).
-- Additional language translations beyond English (`/`) and Spanish (`/es/`), or translated `llms.txt`/`llms-full.txt` files (LLM endpoints remain strictly English at `/` to stay within the `<= 4096` byte budget).
-- Third-party Zensical wrapper plugins (`zensical-i18n`) that break the digest-pinned upstream `zensical/zensical` Docker image.
-- Changes to `mygit` runtime CLI behavior, `src/mygit/` Python modules, or PyPI runtime dependencies (`dependencies = []` stays strictly zero).
+- Duplicating Zensical site configuration, Cloudflare Pages deployment scripts, or Markdown docs copies inside `sinfallas/mygit`.
+- GitHub Actions workflows or cloud CI/CD pipelines (all QA remains strictly local via ephemeral Docker).
+- External runtime dependencies (`dependencies = []` remains pure Python 3.11+ stdlib).
 
-## 3. Contracts & Behavioral Invariants
-
-- **Single Source of Truth:** Detailed configuration, mirroring, release, worktree, command reference, exit codes, and AI playbook documentation lives exclusively in `website/docs/`; `llms.txt` and `llms-full.txt` are deterministically derived from `zensical.toml` + `website/docs/`; `README.md` remains a concise GitHub/PyPI landing summary with absolute `https://mygit.sinfallas.org/` links.
-- **Security & Isolation (Rule Zero & Cloudflare Pages):** Offline build container (`network_mode: none`, non-root `${QA_UID}:${QA_GID}`, `cap_drop: [ALL]`, `no-new-privileges:true`, `read_only: true`, SHA-256 digest pin); `docs-serve` bound strictly to `127.0.0.1:8000`; `docs/specs/` excluded by directory isolation (`docs_dir = "website/docs"`); `site/_headers` enforces OWASP security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`, `Content-Security-Policy`) without breaking Zensical search/theme; Cloudflare deployer enforces `0600` env-file permissions, read-only container rootfs, writable `tmpfs /app/.wrangler` (`QA-DOCKER-TTY-01`), and read-only `site/` mount.
-- **Packaging Parity:** `scripts/publish-pypi.sh --build-only` continues to package `README.md` cleanly with valid external documentation links on PyPI (`mygit-cli`).
-
-## 4. Conformance Matrix
+## 3. Conformance Matrix
 
 | REQ-ID | Priority | Status | Implementation | Verification Test | Notes |
 | :--- | :---: | :---: | :--- | :--- | :--- |
-| REQ-042 | MUST | PASS | `zensical.toml:L4` | `tests/unit/test_docs_site.unit.py:L64` | Zensical config, isolated website/docs, light/dark palette & 11 nav pages |
-| REQ-043 | MUST | PASS | `scripts/generate-llms-txt.py:L175` | `tests/unit/test_docs_site.unit.py:L113` | Deterministic stdlib llms.txt (<=4096B) & llms-full.txt with --check mode |
-| REQ-044 | MUST | PASS | `README.md:L1` | `tests/unit/test_docs_site.unit.py:L151` | Streamlined README (<=160L), canonical URLs & Homepage synced in pyproject.toml/debian/control |
-| REQ-045 | MUST | PASS | `docker-compose.docs.yml:L5` | `tests/unit/test_docs_site.unit.py:L183` | Hardened non-root Zensical Docker build (network_mode:none), 127.0.0.1 serve & zero GH Actions |
-| REQ-046 | MUST | PASS | `Makefile:L93` | `tests/unit/test_docs_site.unit.py:L210` | site/ excluded in .gitignore & .trivy.yaml with clean make docs-clean target |
-| REQ-047 | MUST | PASS | `website/docs/index.md:L1` | `tests/unit/test_docs_site.unit.py:L222` | Static internal Markdown link verification, zero docs/specs or secret leaks |
-| REQ-048 | MUST | PASS | `scripts/deploy-cloudflare.sh:L131` | `tests/unit/test_docs_site.unit.py:L246` | Cloudflare Pages wrangler.toml (mygit), OWASP _headers, lockfile Dockerfile & 0600 exit-2 deploy guards |
-| REQ-049 | MUST | PASS | `zensical.es.toml:L4` | `tests/unit/test_docs_site.unit.py:L355` | Bilingual EN (/) + ES (/es/) dual Zensical build, per-page switcher, hreflang, 1:1 page parity & ES build/deploy guards |
+| REQ-042 | MUST | RETIRED | `N/A` | `N/A` | Standalone Zensical config retired; consolidated into `tecno-consultores/docs-11x` |
+| REQ-043 | MUST | RETIRED | `N/A` | `N/A` | Standalone `llms.txt` generator retired; consolidated into `docs-11x` |
+| REQ-044 | MUST | PASS | `README.md:L5` | `tests/unit/test_docs_site.unit.py:L29` | Canonical `docs-11x.tecnoconsultores.net/mygit/` URLs across README, packaging & CLI + standalone site retired |
+| REQ-045 | MUST | RETIRED | `N/A` | `N/A` | Standalone `docker-compose.docs.yml` retired; consolidated into `docs-11x` |
+| REQ-046 | MUST | RETIRED | `N/A` | `N/A` | Local `site/` build output retired with standalone docs site |
+| REQ-047 | MUST | RETIRED | `N/A` | `N/A` | Markdown link/spec checks now enforced in `docs-11x` |
+| REQ-048 | MUST | RETIRED | `N/A` | `N/A` | Standalone `mygit` Cloudflare Pages deployer retired (`mygit.sinfallas.org` redirects 301) |
+| REQ-049 | MUST | RETIRED | `N/A` | `N/A` | Bilingual EN/ES site parity now enforced in `docs-11x` |

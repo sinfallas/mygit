@@ -1,6 +1,0 @@
-# SPDX-License-Identifier: GPL-2.0-only
-# Cloudflare Pages configuration for https://mygit.sinfallas.org/
-
-name = "mygit"
-compatibility_date = "2026-12-18"
-pages_build_output_dir = "site"

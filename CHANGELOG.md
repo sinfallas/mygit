@@ -4,6 +4,13 @@ All notable changes to **mygit** are documented in this file (Keep a Changelog /
 
 ## [Unreleased]
 
+### Changed
+- Consolidated bilingual EN/ES web documentation into the unified `docs-11x` portal (`https://docs-11x.tecnoconsultores.net/mygit/` and `https://docs-11x.tecnoconsultores.net/es/mygit/`, with Cloudflare `301` redirects from `mygit.sinfallas.org`).
+- Updated canonical documentation and `/llms.txt` links across `README.md`, `pyproject.toml`, `debian/control`, `mygit --help`, `mygit init` (`config.toml` template), and `mygit agent-init` (`REQ-044`).
+
+### Removed
+- Retired standalone Zensical/Cloudflare Pages documentation build and deployer files (`website/`, `zensical.toml`, `zensical.es.toml`, `wrangler.toml`, `docker-compose.docs.yml`, `scripts/generate-llms-txt.py`, `scripts/deploy-cloudflare.sh`, `scripts/verify-docs-site.py`, `Makefile` `docs-*` targets, and Cloudflare placeholders in `.env.example`; retired `REQ-042`, `REQ-043`, `REQ-045`–`REQ-049`).
+
 ## [2.5.0] - 2026-12-19
 
 ### Added

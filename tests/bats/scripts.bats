@@ -11,7 +11,7 @@ teardown() {
   rm -rf "$TEST_TMP"
 }
 
-@test "auditar-infra.sh --static-only passes including docker-compose.docs.yml" {
+@test "auditar-infra.sh --static-only passes" {
   run bash "$REPO_ROOT/scripts/auditar-infra.sh" --static-only
   [ "$status" -eq 0 ]
   [[ "$output" == *"QA-DOCKER-LOOP-01"* ]]
@@ -57,35 +57,6 @@ teardown() {
   run bash "$REPO_ROOT/scripts/verificar-secretos.sh" ghr.py
   popd >/dev/null
   [ "$status" -eq 1 ]
-}
-
-@test "deploy-cloudflare.sh rejects --env with insecure permissions" {
-  printf 'CLOUDFLARE_API_TOKEN=abc\n' > "$TEST_TMP/bad.env"
-  chmod 0644 "$TEST_TMP/bad.env"
-  run bash "$REPO_ROOT/scripts/deploy-cloudflare.sh" --dry-run --env "$TEST_TMP/bad.env"
-  [ "$status" -eq 2 ]
-}
-
-@test "deploy-cloudflare.sh --help documents usage" {
-  run bash "$REPO_ROOT/scripts/deploy-cloudflare.sh" --help
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"--dry-run"* ]]
-}
-
-@test "deploy-cloudflare.sh load_cf_env_file strips CRLF and inline comments" {
-  local env_file="$TEST_TMP/cf.env"
-  printf 'CLOUDFLARE_API_TOKEN=tok123 # inline comment\r\nCLOUDFLARE_ACCOUNT_ID="acct456"\r\n' > "$env_file"
-  chmod 0600 "$env_file"
-  run bash -c '
-    set -euo pipefail
-    eval "$(sed -n "/^check_env_permissions()/,/^}/p" "'"$REPO_ROOT"'/scripts/deploy-cloudflare.sh")"
-    eval "$(sed -n "/^strip_env_value()/,/^}/p" "'"$REPO_ROOT"'/scripts/deploy-cloudflare.sh")"
-    eval "$(sed -n "/^load_cf_env_file()/,/^}/p" "'"$REPO_ROOT"'/scripts/deploy-cloudflare.sh")"
-    load_cf_env_file "'"$env_file"'"
-    printf "%s|%s" "$CLOUDFLARE_API_TOKEN" "$CLOUDFLARE_ACCOUNT_ID"
-  '
-  [ "$status" -eq 0 ]
-  [ "$output" = "tok123|acct456" ]
 }
 
 @test "publish-pypi.sh --help exits 0 and prints usage" {
