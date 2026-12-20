@@ -3,7 +3,8 @@ name = "mygit-cli"
 version = "2.5.1"
 description = "Pure Python stdlib CLI for daily Git automation, multi-remote pushes, GitHub/GitLab mirroring, and token-efficient AI agent workflows"
 readme = "README.md"
-license = { text = "GPL-2.0-only" }
+license = "GPL-2.0-only"
+license-files = ["LICENSE", "COPYING", "AUTHORS"]
 requires-python = ">=3.11"
 authors = [{ name = "Jesus Palencia", email = "sinfallas@gmail.com" }]
 keywords = [
@@ -20,7 +21,6 @@ classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: GNU General Public License v2 (GPLv2)",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
@@ -43,7 +43,7 @@ Changelog = "https://github.com/sinfallas/mygit/blob/master/CHANGELOG.md"
 mygit = "mygit.cli:main"
 
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]

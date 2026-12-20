@@ -4,6 +4,9 @@ All notable changes to **mygit** are documented in this file (Keep a Changelog /
 
 ## [Unreleased]
 
+### Changed
+- Migrated `pyproject.toml` license metadata to PEP 639 SPDX expression (`license = "GPL-2.0-only"`, `license-files = ["LICENSE", "COPYING", "AUTHORS"]`, `setuptools>=77.0`) and removed the deprecated license classifier.
+
 ## [2.5.1] - 2026-12-20
 
 ### Fixed
