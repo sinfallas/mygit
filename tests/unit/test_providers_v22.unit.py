@@ -362,10 +362,10 @@ def test_forgejo_create_repo_personal_user(monkeypatch: pytest.MonkeyPatch) -> N
     }
 
 
-def test_forgejo_create_repo_org_success_and_404_fallback(
+def test_forgejo_create_repo_org_success_and_404_fails_closed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """REQ-031: create_repo tries /orgs/{owner}/repos with 404 user fallback."""
+    """REQ-031 / SEG-04: org 404 fails closed instead of falling back to /user/repos."""
     monkeypatch.setenv(_FORGEJO_ENV, _FORGEJO_TOK)
     stub = _HttpStub(
         [
@@ -373,7 +373,6 @@ def test_forgejo_create_repo_org_success_and_404_fallback(
             _json_resp(201, {"name": "org-repo", "private": True}),
             _json_resp(200, {"login": "alice"}),
             HttpResponse(status=404, headers={}, body='{"message":"no org"}'),
-            _json_resp(201, {"name": "fallback-repo", "private": False}),
         ]
     )
     monkeypatch.setattr("mygit.providers.forgejo.http_json_request", stub)
@@ -383,10 +382,10 @@ def test_forgejo_create_repo_org_success_and_404_fallback(
     assert created_org.name == "org-repo"
     assert stub.specs[1].url.endswith("/api/v1/orgs/my-org/repos")
 
-    created_fb = provider.create_repo("fallback-repo", private=False)
-    assert created_fb.name == "fallback-repo"
+    with pytest.raises(AuthNetworkError, match="refusing fallback"):
+        provider.create_repo("fallback-repo", private=False)
+    assert len(stub.specs) == 4
     assert stub.specs[3].url.endswith("/api/v1/orgs/my-org/repos")
-    assert stub.specs[4].url.endswith("/api/v1/user/repos")
 
 
 def test_forgejo_create_repo_org_error_redacts_token(

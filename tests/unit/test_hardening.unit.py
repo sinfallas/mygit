@@ -22,6 +22,12 @@ from mygit.cli import run_cli
 from mygit.config import ProviderConfig, SafetyConfig, load_config, resolve_token
 from mygit.daily import UpOptions, run_up_single
 from mygit.errors import AuthNetworkError, ConfigError, ExitCode
+from mygit.http_client import (
+    HttpRequestSpec,
+    HttpResponse,
+    http_json_request,
+    retry_delay_sec,
+)
 from mygit.mirror import MirrorSyncOptions, mirror_sync
 from mygit.mirror_audit import MirrorStatusOptions, mirror_status
 from mygit.providers import (
@@ -29,12 +35,6 @@ from mygit.providers import (
     GitLabProvider,
     RepoInfo,
     normalize_target_slug,
-)
-from mygit.providers.base import (
-    HttpRequestSpec,
-    HttpResponse,
-    http_json_request,
-    retry_delay_sec,
 )
 from mygit.remotes import PushOptions, push_repository
 from mygit.version import __version__
@@ -174,7 +174,7 @@ def test_req_024_http_backoff_gitlab_namespace_and_slug_normalization(
         HttpResponse(503, {}, "unavailable"),
         HttpResponse(200, {}, '{"ok":true}'),
     ]
-    with patch("mygit.providers.base._single_http_call", side_effect=responses):
+    with patch("mygit.http_client._single_http_call", side_effect=responses):
         resp = http_json_request(
             HttpRequestSpec(method="GET", url="https://api.example/x", headers={}),
             max_attempts=3,

@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import Any
 
 from mygit.config import AppConfig, MirrorPipelineConfig
-from mygit.errors import ExitCode, MyGitError
+from mygit.config_validation import safe_repo_child_path, validate_repo_slug
+from mygit.errors import ExitCode, GuardrailError, MyGitError
 from mygit.git_runner import (
     MIRROR_REFSPECS,
     SAFE_MIRROR_PUSH_REFSPECS,
@@ -22,6 +23,7 @@ from mygit.git_runner import (
     parse_ls_remote_refs,
     run_git,
     run_git_checked,
+    validate_git_url,
 )
 from mygit.mirror_audit import (
     ClientFactory,
@@ -29,7 +31,9 @@ from mygit.mirror_audit import (
     RefsFetcher,
     discover_source_repos,
     mirror_status,
+    resolve_sync_exit_code,
     select_pipelines,
+    tally_sync_results,
 )
 from mygit.notifications import dispatch_mirror_notifications
 from mygit.providers import (
@@ -74,15 +78,16 @@ class _RepoSyncJob:
 def _update_bare_clone(
     bare_path: Path, source_url: str, timeout_sec: int
 ) -> dict[str, str]:
+    safe_url = validate_git_url(source_url)
     bare_path.parent.mkdir(parents=True, exist_ok=True)
     if not bare_path.exists():
         run_git_checked(
-            ["clone", "--bare", source_url, str(bare_path)],
+            ["clone", "--bare", "--", safe_url, str(bare_path)],
             GitRunOptions(timeout_sec=timeout_sec),
         )
     else:
         opts = GitRunOptions(cwd=bare_path, timeout_sec=timeout_sec)
-        run_git_checked(["remote", "set-url", "origin", source_url], opts)
+        run_git_checked(["remote", "set-url", "--", "origin", safe_url], opts)
         run_git_checked(["fetch", "--prune", "origin", *MIRROR_REFSPECS], opts)
     refs_res = run_git(["show-ref"], GitRunOptions(cwd=bare_path))
     if refs_res.returncode != 0:
@@ -95,10 +100,31 @@ def _bare_workdir(ctx: _MirrorContext, repo_name: str) -> Iterator[Path]:
     """Provide isolated temp bare dir by default or opt-in persistent cache (REQ-011)."""
     persistent_root = ctx.options.cache_dir or ctx.config.defaults.resolved_cache_dir()
     if persistent_root is not None:
-        yield persistent_root.expanduser() / ctx.pipeline.source / f"{repo_name}.git"
+        safe_source = validate_repo_slug(ctx.pipeline.source, label="provider name")
+        yield safe_repo_child_path(
+            persistent_root.expanduser() / safe_source, repo_name, suffix=".git"
+        )
         return
     with tempfile.TemporaryDirectory(prefix="mygit-mirror-") as tmp_dir:
-        yield Path(tmp_dir) / f"{repo_name}.git"
+        yield safe_repo_child_path(Path(tmp_dir), repo_name, suffix=".git")
+
+
+def _guard_target_visibility(
+    repo: RepoInfo, existing: RepoInfo, target_name: str, target_slug: str
+) -> None:
+    if repo.private and not existing.private:
+        raise GuardrailError(
+            f"Refusing to mirror private repo '{repo.name}' into public target "
+            f"'{target_name}/{target_slug}'."
+        )
+
+
+def _pending_create_state(ctx: _MirrorContext) -> str | None:
+    if not ctx.pipeline.create_missing:
+        return "missing_skipped"
+    if ctx.options.dry_run:
+        return "would_create"
+    return None
 
 
 def _ensure_target_repo(
@@ -108,12 +134,14 @@ def _ensure_target_repo(
     ctx: _MirrorContext,
 ) -> tuple[RepoInfo | None, str]:
     existing = target_client.get_repo(target_slug)
-    if existing is not None or not target_client.supports_api:
+    if existing is not None:
+        _guard_target_visibility(repo, existing, target_client.config.name, target_slug)
         return existing, "existing"
-    if not ctx.pipeline.create_missing:
-        return None, "missing_skipped"
-    if ctx.options.dry_run:
-        return None, "would_create"
+    if not target_client.supports_api:
+        return None, "existing"
+    pending = _pending_create_state(ctx)
+    if pending is not None:
+        return None, pending
     created = target_client.create_repo(
         target_slug, private=repo.private, description=repo.description
     )
@@ -158,9 +186,10 @@ def _handle_push_failure(detail: str, *, effective_force: bool) -> str:
 
 
 def _build_mirror_push_cmd(target_url: str, *, prune: bool, force: bool) -> list[str]:
+    safe_url = validate_git_url(target_url)
     refspecs = MIRROR_REFSPECS if force else SAFE_MIRROR_PUSH_REFSPECS
     cmd = ["push", "--prune"] if prune else ["push"]
-    cmd.extend([target_url, *refspecs])
+    cmd.extend(["--", safe_url, *refspecs])
     return cmd
 
 
@@ -354,42 +383,6 @@ def _sync_pipeline(ctx: _MirrorContext) -> list[dict[str, Any]]:
     return _run_repos_batch(repos, target_clients, ctx, workers)
 
 
-_STATUS_BUCKETS: dict[str, str] = {
-    "SYNCED": "synced",
-    "CREATED_AND_SYNCED": "synced",
-    "SKIPPED": "skipped",
-    "WOULD_SYNC": "skipped",
-    "WOULD_CREATE": "skipped",
-    "DIVERGED": "diverged",
-    "FAILED": "failed",
-}
-
-
-def _tally_results(items: list[dict[str, Any]]) -> dict[str, int]:
-    counts = {"synced": 0, "created": 0, "skipped": 0, "diverged": 0, "failed": 0}
-    for item in items:
-        bucket = _STATUS_BUCKETS.get(str(item["status"]))
-        if bucket is not None:
-            counts[bucket] += 1
-        if item.get("created") or item["status"] == "WOULD_CREATE":
-            counts["created"] += 1
-    return counts
-
-
-def _extract_error_codes(items: list[dict[str, Any]]) -> list[Any]:
-    return [i.get("exit_code") for i in items if i["status"] in {"FAILED", "DIVERGED"}]
-
-
-def _resolve_sync_exit_code(items: list[dict[str, Any]]) -> ExitCode:
-    error_codes = _extract_error_codes(items)
-    if not error_codes:
-        return ExitCode.OK
-    guardrail = int(ExitCode.GUARDRAIL_BLOCKED)
-    if set(error_codes) == {guardrail}:
-        return ExitCode.GUARDRAIL_BLOCKED
-    return ExitCode.PARTIAL_FAILURE
-
-
 def mirror_sync(
     config: AppConfig,
     options: MirrorSyncOptions,
@@ -413,8 +406,8 @@ def mirror_sync(
         all_items.extend(_sync_pipeline(ctx))
     report: dict[str, Any] = {
         "results": all_items,
-        "summary": _tally_results(all_items),
-        "exit_code": int(_resolve_sync_exit_code(all_items)),
+        "summary": tally_sync_results(all_items),
+        "exit_code": int(resolve_sync_exit_code(all_items)),
     }
     notifs = dispatch_mirror_notifications(
         config.notifications, report, dry_run=options.dry_run

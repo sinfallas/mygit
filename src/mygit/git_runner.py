@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess  # nosec B404
 import sys
@@ -11,7 +12,16 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from mygit.errors import AuthNetworkError, ExitCode, MyGitError, redact_secrets
+from mygit.errors import (
+    AuthNetworkError,
+    ExitCode,
+    GuardrailError,
+    MyGitError,
+    redact_secrets,
+)
+
+_REMOTE_HELPER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*::")
+_UNSAFE_GIT_URL_RE = re.compile(r"(^-|[\x00-\x1f\x7f])")
 
 MIRROR_REFSPECS: tuple[str, ...] = (
     "+refs/heads/*:refs/heads/*",
@@ -76,10 +86,44 @@ def _apply_non_tty_env(env: dict[str, str]) -> None:
         env["GIT_SSH_COMMAND"] = f"{base_ssh} {_SSH_BATCH_FLAGS}"
 
 
+def _is_unsafe_git_url(url: str, *, allow_file_scheme: bool) -> bool:
+    if not url.strip():
+        return True
+    if _UNSAFE_GIT_URL_RE.search(url) or _REMOTE_HELPER_RE.match(url):
+        return True
+    return not allow_file_scheme and url.lower().startswith("file://")
+
+
+def validate_git_url(url: str, *, allow_file_scheme: bool = False) -> str:
+    """Reject flag injection, ext::/remote-helper syntax, and disallowed file:// URLs."""
+    if _is_unsafe_git_url(url, allow_file_scheme=allow_file_scheme):
+        raise GuardrailError(
+            "Blocked unsafe Git remote URL or option prefix.",
+            hint="Use https://, ssh://, git://, or SCP-style user@host:repo.git URLs.",
+        )
+    return url
+
+
+def _inject_hardened_git_config(env: dict[str, str]) -> None:
+    try:
+        count = max(0, int(env.get("GIT_CONFIG_COUNT", "0")))
+    except ValueError:
+        count = 0
+    for key, value in (
+        ("protocol.ext.allow", "never"),
+        ("core.fsmonitor", "false"),
+    ):
+        env[f"GIT_CONFIG_KEY_{count}"] = key
+        env[f"GIT_CONFIG_VALUE_{count}"] = value
+        count += 1
+    env["GIT_CONFIG_COUNT"] = str(count)
+
+
 def build_git_env(options: GitRunOptions) -> dict[str, str]:
     """Build process environment for Git (non-TTY fail-fast, REQ-015)."""
     env = dict(os.environ)
     env.setdefault("LC_ALL", "C")
+    _inject_hardened_git_config(env)
     non_tty = (
         options.non_interactive
         if options.non_interactive is not None
@@ -201,8 +245,9 @@ def parse_ls_remote_refs(output: str) -> dict[str, str]:
 
 def ls_remote_refs(url: str, timeout_sec: int = 60) -> dict[str, str]:
     """Query refs/heads/* and refs/tags/* from a remote URL via git ls-remote."""
+    safe_url = validate_git_url(url)
     res = run_git_checked(
-        ["ls-remote", "--heads", "--tags", url],
+        ["ls-remote", "--heads", "--tags", "--", safe_url],
         GitRunOptions(timeout_sec=timeout_sec),
     )
     return parse_ls_remote_refs(res.stdout)

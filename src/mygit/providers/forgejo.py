@@ -6,14 +6,15 @@ from typing import Any
 from urllib.parse import quote
 
 from mygit.config import ProviderConfig, build_ssh_url, resolve_token
-from mygit.providers.base import (
+from mygit.errors import AuthNetworkError
+from mygit.http_client import (
+    MAX_PAGINATION_PAGES,
     HttpRequestSpec,
     HttpResponse,
-    ProviderClient,
-    RepoInfo,
     ensure_http_ok,
     http_json_request,
 )
+from mygit.providers.base import ProviderClient, RepoInfo
 
 __all__ = ["ForgejoProvider"]
 
@@ -126,6 +127,10 @@ class ForgejoProvider(ProviderClient):
         repos: list[RepoInfo] = []
         page = 1
         while True:
+            if page > MAX_PAGINATION_PAGES:
+                raise AuthNetworkError(
+                    f"Provider '{self.config.name}' exceeded pagination limit ({MAX_PAGINATION_PAGES})."
+                )
             url = f"{self._api_base}/user/repos?page={page}&limit={_PAGE_LIMIT}"
             data = self._request_json("GET", url)
             if not data:
@@ -148,13 +153,16 @@ class ForgejoProvider(ProviderClient):
         data = ensure_http_ok(resp, provider_name=self.config.name, secrets=(token,))
         return self._to_repo_info(data)
 
-    def _try_create_org_repo(self, payload: dict[str, Any]) -> RepoInfo | None:
+    def _create_org_repo(self, payload: dict[str, Any]) -> RepoInfo:
         owner = quote(self.config.namespace, safe="")
         resp, token = self._raw_request(
             "POST", f"{self._api_base}/orgs/{owner}/repos", payload=payload
         )
         if resp.status == 404:
-            return None
+            raise AuthNetworkError(
+                f"Provider '{self.config.name}': organization '{self.config.namespace}' "
+                "not found; refusing fallback to personal /user/repos."
+            )
         data = ensure_http_ok(
             resp,
             provider_name=self.config.name,
@@ -166,7 +174,7 @@ class ForgejoProvider(ProviderClient):
     def create_repo(
         self, name: str, *, private: bool, description: str = ""
     ) -> RepoInfo:
-        """Create repository under configured org or authenticated user."""
+        """Create repository under configured org or authenticated user (fail-closed)."""
         payload: dict[str, Any] = {
             "name": name,
             "private": private,
@@ -174,8 +182,6 @@ class ForgejoProvider(ProviderClient):
         }
         auth = self.check_auth()
         if str(auth["login"]).lower() != self.config.namespace.lower():
-            org_repo = self._try_create_org_repo(payload)
-            if org_repo is not None:
-                return org_repo
+            return self._create_org_repo(payload)
         data = self._request_json("POST", f"{self._api_base}/user/repos", payload)
         return self._to_repo_info(data)

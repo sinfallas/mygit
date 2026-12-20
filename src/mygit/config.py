@@ -24,7 +24,22 @@ from mygit.config_models import (
     SafetyConfig,
     WorktreeConfig,
 )
+from mygit.config_validation import (
+    as_strict_bool as _as_strict_bool,
+)
+from mygit.config_validation import (
+    as_strict_int as _as_strict_int,
+)
+from mygit.config_validation import (
+    build_ssh_url,
+    validate_repo_path,
+    validate_repo_slug,
+)
+from mygit.config_validation import (
+    validate_safe_identifier as _validate_safe_identifier,
+)
 from mygit.errors import ConfigError
+from mygit.http_client import redact_url
 from mygit.tokens import resolve_provider_token
 
 _TRUTHY_ENV = frozenset({"1", "true", "yes", "on"})
@@ -77,9 +92,13 @@ def _as_rename_pairs(raw: Any) -> tuple[tuple[str, str], ...]:
 
 def _parse_defaults(raw: Mapping[str, Any]) -> DefaultsConfig:
     cache_val = str(raw.get("cache_dir", "")).strip()
-    workers = int(raw.get("workers", 4))
-    git_timeout = int(raw.get("git_timeout_sec", 300))
-    http_timeout = int(raw.get("http_timeout_sec", 30))
+    workers = _as_strict_int("defaults.workers", raw.get("workers"), 4)
+    git_timeout = _as_strict_int(
+        "defaults.git_timeout_sec", raw.get("git_timeout_sec"), 300
+    )
+    http_timeout = _as_strict_int(
+        "defaults.http_timeout_sec", raw.get("http_timeout_sec"), 30
+    )
     if workers < 1 or git_timeout < 1 or http_timeout < 1:
         raise ConfigError("workers and timeouts in [defaults] must be >= 1.")
     return DefaultsConfig(
@@ -95,30 +114,43 @@ def _env_read_only() -> bool:
 
 
 def _parse_safety(raw: Mapping[str, Any]) -> SafetyConfig:
-    max_mb = int(raw.get("max_file_size_mb", 10))
+    max_mb = _as_strict_int("safety.max_file_size_mb", raw.get("max_file_size_mb"), 10)
     if max_mb < 1:
         raise ConfigError("safety.max_file_size_mb must be >= 1.")
+    read_only = _as_strict_bool("safety.read_only", raw.get("read_only"), False)
+    block_secrets = _as_strict_bool(
+        "safety.block_secret_files", raw.get("block_secret_files"), True
+    )
     return SafetyConfig(
-        read_only=bool(raw.get("read_only", False)) or _env_read_only(),
+        read_only=read_only or _env_read_only(),
         protected_branches=_as_str_tuple(
             raw.get("protected_branches"), DEFAULT_PROTECTED_BRANCHES
         ),
         max_file_size_mb=max_mb,
-        block_secret_files=bool(raw.get("block_secret_files", True)),
+        block_secret_files=block_secrets,
         secret_path_globs=_as_str_tuple(
             raw.get("secret_path_globs"), DEFAULT_SECRET_GLOBS
         ),
     )
 
 
+def _split_base_url(name: str, base_url: str) -> Any:
+    try:
+        return urlsplit(base_url)
+    except ValueError as exc:
+        raise ConfigError(
+            f"Provider '{name}': invalid base_url ({redact_url(base_url)})."
+        ) from exc
+
+
 def _validate_base_url(name: str, base_url: str, allow_insecure_http: bool) -> None:
     if not base_url:
         return
-    parsed = urlsplit(base_url)
+    parsed = _split_base_url(name, base_url)
     allowed = ("https", "http") if allow_insecure_http else ("https",)
     if parsed.scheme not in allowed or not parsed.netloc:
         raise ConfigError(
-            f"Provider '{name}': invalid or insecure base_url ({base_url}).",
+            f"Provider '{name}': invalid or insecure base_url ({redact_url(base_url)}).",
             hint="Use https:// or explicitly set allow_insecure_http = true for local labs.",
         )
 
@@ -135,10 +167,12 @@ def _validate_provider_fields(
         raise ConfigError(
             f"Provider '{name}': git_host and namespace/username are required."
         )
+    _validate_safe_identifier(git_host, f"provider '{name}' git_host")
+    _validate_safe_identifier(namespace, f"provider '{name}' namespace")
 
 
 def _parse_ssh_port(name: str, raw: Mapping[str, Any]) -> int:
-    ssh_port = int(raw.get("ssh_port", 22))
+    ssh_port = _as_strict_int(f"providers.{name}.ssh_port", raw.get("ssh_port"), 22)
     if not 1 <= ssh_port <= 65535:
         raise ConfigError(f"Provider '{name}': ssh_port out of range (1..65535).")
     return ssh_port
@@ -176,10 +210,18 @@ def _parse_provider(name: str, raw: Mapping[str, Any]) -> ProviderConfig:
     namespace = str(raw_ns).strip()
     _validate_provider_fields(name, ptype, git_host, namespace)
     base_url = str(raw.get("base_url", "")).strip().rstrip("/")
-    allow_http = bool(raw.get("allow_insecure_http", False))
+    allow_http = _as_strict_bool(
+        f"providers.{name}.allow_insecure_http", raw.get("allow_insecure_http"), False
+    )
     _validate_base_url(name, base_url, allow_http)
     token_env, token_file, token_cmd = _parse_token_sources(raw)
-    ssh_user = str(raw.get("ssh_user", "git")).strip()
+    ssh_user = str(raw.get("ssh_user", "git")).strip() or "git"
+    _validate_safe_identifier(
+        ssh_user, f"provider '{name}' ssh_user", forbid_colon=True
+    )
+    verify_tls = _as_strict_bool(
+        f"providers.{name}.verify_tls", raw.get("verify_tls"), True
+    )
     return ProviderConfig(
         name=name,
         provider_type=ptype,
@@ -190,9 +232,9 @@ def _parse_provider(name: str, raw: Mapping[str, Any]) -> ProviderConfig:
         token_file=token_file,
         token_cmd=token_cmd,
         ssh_port=_parse_ssh_port(name, raw),
-        verify_tls=bool(raw.get("verify_tls", True)),
+        verify_tls=verify_tls,
         allow_insecure_http=allow_http,
-        ssh_user=ssh_user if ssh_user else "git",
+        ssh_user=ssh_user,
         auth_username=str(raw.get("auth_username", "")).strip(),
     )
 
@@ -213,17 +255,23 @@ def _parse_notifications(raw: Any) -> NotificationsConfig:
         return NotificationsConfig()
     if not isinstance(raw, Mapping):
         raise ConfigError("The [notifications] section must be a TOML table.")
-    timeout_sec = int(raw.get("timeout_sec", 10))
+    timeout_sec = _as_strict_int(
+        "notifications.timeout_sec", raw.get("timeout_sec"), 10
+    )
     if timeout_sec < 1:
         raise ConfigError("notifications.timeout_sec must be >= 1.")
-    allow_http = bool(raw.get("allow_insecure_http", False))
+    allow_http = _as_strict_bool(
+        "notifications.allow_insecure_http", raw.get("allow_insecure_http"), False
+    )
     urls = _extract_notification_urls(raw, allow_http)
     return NotificationsConfig(
         heartbeat_url=urls["heartbeat_url"],
         failure_url=urls["failure_url"],
         webhook_url=urls["webhook_url"],
         ntfy_url=urls["ntfy_url"],
-        on_failure_only=bool(raw.get("on_failure_only", False)),
+        on_failure_only=_as_strict_bool(
+            "notifications.on_failure_only", raw.get("on_failure_only"), False
+        ),
         timeout_sec=timeout_sec,
         allow_insecure_http=allow_http,
     )
@@ -293,14 +341,24 @@ def _parse_mirror(
         name=name,
         source=source,
         targets=targets,
-        include_private=bool(raw.get("include_private", True)),
-        include_forks=bool(raw.get("include_forks", False)),
-        include_archived=bool(raw.get("include_archived", False)),
+        include_private=_as_strict_bool(
+            f"mirrors.{name}.include_private", raw.get("include_private"), True
+        ),
+        include_forks=_as_strict_bool(
+            f"mirrors.{name}.include_forks", raw.get("include_forks"), False
+        ),
+        include_archived=_as_strict_bool(
+            f"mirrors.{name}.include_archived", raw.get("include_archived"), False
+        ),
         include=_as_str_tuple(raw.get("include"), ()),
         exclude=_as_str_tuple(raw.get("exclude"), ()),
-        create_missing=bool(raw.get("create_missing", True)),
-        prune=bool(raw.get("prune", False)),
-        force_push=bool(raw.get("force_push", False)),
+        create_missing=_as_strict_bool(
+            f"mirrors.{name}.create_missing", raw.get("create_missing"), True
+        ),
+        prune=_as_strict_bool(f"mirrors.{name}.prune", raw.get("prune"), False),
+        force_push=_as_strict_bool(
+            f"mirrors.{name}.force_push", raw.get("force_push"), False
+        ),
         rename=_as_rename_pairs(raw.get("rename")),
     )
 
@@ -359,21 +417,6 @@ def resolve_token(provider: ProviderConfig) -> str:
     return resolve_provider_token(provider)
 
 
-def build_ssh_url(provider: ProviderConfig, repo_slug: str) -> str:
-    """Build SSH or local bare repository URL for a provider (REQ-002, REQ-007, REQ-028)."""
-    clean_slug = repo_slug.strip("/").removesuffix(".git")
-    if provider.provider_type == "local" and provider.local_path is not None:
-        return str(provider.local_path.expanduser() / f"{clean_slug}.git")
-    namespace = provider.namespace.strip("/")
-    full_path = f"{namespace}/{clean_slug}" if "/" not in clean_slug else clean_slug
-    if provider.ssh_port != 22:
-        return (
-            f"ssh://{provider.ssh_user}@{provider.git_host}:{provider.ssh_port}"
-            f"/{full_path}.git"
-        )
-    return f"{provider.ssh_user}@{provider.git_host}:{full_path}.git"
-
-
 __all__ = [
     "DEFAULT_PROTECTED_BRANCHES",
     "DEFAULT_RELEASE_BASE_BRANCHES",
@@ -392,4 +435,6 @@ __all__ = [
     "default_config_path",
     "load_config",
     "resolve_token",
+    "validate_repo_path",
+    "validate_repo_slug",
 ]

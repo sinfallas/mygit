@@ -7,13 +7,15 @@ from typing import Any
 from urllib.parse import quote
 
 from mygit.config import ProviderConfig, build_ssh_url, resolve_token
-from mygit.providers.base import (
+from mygit.errors import AuthNetworkError
+from mygit.http_client import (
+    MAX_PAGINATION_PAGES,
     HttpRequestSpec,
-    ProviderClient,
-    RepoInfo,
     ensure_http_ok,
     http_json_request,
+    validate_same_origin,
 )
+from mygit.providers.base import ProviderClient, RepoInfo
 
 _NEXT_LINK_RE = re.compile(r'<([^>]+)>;\s*rel="next"')
 _DEFAULT_GH_API = "https://api.github.com"
@@ -86,7 +88,9 @@ class GitHubProvider(ProviderClient):
     def _next_url(self, headers: dict[str, str]) -> str | None:
         link = headers.get("link", "")
         match = _NEXT_LINK_RE.search(link)
-        return match.group(1) if match else None
+        if not match:
+            return None
+        return validate_same_origin(self._api_base, match.group(1), context="GitHub")
 
     def list_repos(self) -> list[RepoInfo]:
         """List paginated repositories for the configured namespace (REQ-008)."""
@@ -96,7 +100,13 @@ class GitHubProvider(ProviderClient):
         )
         target_ns = self.config.namespace.lower()
         repos: list[RepoInfo] = []
+        pages = 0
         while url:
+            pages += 1
+            if pages > MAX_PAGINATION_PAGES:
+                raise AuthNetworkError(
+                    f"Provider '{self.config.name}' exceeded pagination limit ({MAX_PAGINATION_PAGES})."
+                )
             data, headers = self._request("GET", url)
             for item in data:
                 owner = str(item.get("owner", {}).get("login", "")).lower()

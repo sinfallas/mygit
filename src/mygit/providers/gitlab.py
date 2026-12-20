@@ -6,14 +6,15 @@ from typing import Any
 from urllib.parse import quote
 
 from mygit.config import ProviderConfig, build_ssh_url, resolve_token
-from mygit.providers.base import (
+from mygit.errors import AuthNetworkError
+from mygit.http_client import (
+    MAX_PAGINATION_PAGES,
     HttpRequestSpec,
     HttpResponse,
-    ProviderClient,
-    RepoInfo,
     ensure_http_ok,
     http_json_request,
 )
+from mygit.providers.base import ProviderClient, RepoInfo
 
 _DEFAULT_GL_BASE = "https://gitlab.com"
 
@@ -81,7 +82,13 @@ class GitLabProvider(ProviderClient):
     def _collect_paginated(self, base_endpoint: str) -> list[RepoInfo]:
         repos: list[RepoInfo] = []
         page = "1"
+        pages = 0
         while page:
+            pages += 1
+            if pages > MAX_PAGINATION_PAGES:
+                raise AuthNetworkError(
+                    f"Provider '{self.config.name}' exceeded pagination limit ({MAX_PAGINATION_PAGES})."
+                )
             sep = "&" if "?" in base_endpoint else "?"
             url = f"{base_endpoint}{sep}per_page=100&page={page}"
             resp, token = self._raw_request("GET", url)
@@ -152,8 +159,12 @@ class GitLabProvider(ProviderClient):
             "description": description,
         }
         ns_id = self._resolve_namespace_id()
-        if ns_id is not None:
-            payload["namespace_id"] = ns_id
+        if ns_id is None:
+            raise AuthNetworkError(
+                f"Provider '{self.config.name}': could not resolve GitLab namespace "
+                f"'{self.config.namespace}'; refusing to create project in personal namespace."
+            )
+        payload["namespace_id"] = ns_id
         resp, token = self._raw_request(
             "POST", f"{self._api_base}/projects", payload=payload
         )

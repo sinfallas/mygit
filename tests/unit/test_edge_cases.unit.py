@@ -40,19 +40,19 @@ from mygit.daily import (
 from mygit.doctor import _check_git, probe_ssh, run_doctor
 from mygit.errors import AuthNetworkError, ConfigError, ExitCode, MyGitError
 from mygit.git_runner import GitResult, GitRunOptions, build_git_env, is_interactive
+from mygit.http_client import (
+    HttpRequestSpec,
+    HttpResponse,
+    _make_connection,
+    ensure_http_ok,
+    http_json_request,
+)
 from mygit.mirror import MirrorSyncOptions, mirror_sync
 from mygit.mirror_audit import MirrorStatusOptions, mirror_status, select_pipelines
 from mygit.providers import (
     GitLabProvider,
     RepoInfo,
     create_provider_client,
-)
-from mygit.providers.base import (
-    HttpRequestSpec,
-    HttpResponse,
-    _make_connection,
-    ensure_http_ok,
-    http_json_request,
 )
 from mygit.providers.generic_ssh import GenericSSHProvider
 from mygit.remotes import (
@@ -353,7 +353,7 @@ def test_req_008_providers_http_and_tls_edges(
         http_json_request(
             HttpRequestSpec(method="GET", url="http://example.com/a", headers={})
         )
-    with patch("mygit.providers.base._make_connection") as mk:
+    with patch("mygit.http_client._make_connection") as mk:
         mk.return_value.request.side_effect = OSError("conn refused secret1234")
         with pytest.raises(AuthNetworkError) as net_exc:
             http_json_request(

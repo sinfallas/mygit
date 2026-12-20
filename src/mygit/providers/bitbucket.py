@@ -8,14 +8,16 @@ from typing import Any, TypeGuard
 from urllib.parse import quote
 
 from mygit.config import ProviderConfig, build_ssh_url, resolve_token
-from mygit.providers.base import (
+from mygit.errors import AuthNetworkError
+from mygit.http_client import (
+    MAX_PAGINATION_PAGES,
     HttpRequestSpec,
     HttpResponse,
-    ProviderClient,
-    RepoInfo,
     ensure_http_ok,
     http_json_request,
+    validate_same_origin,
 )
+from mygit.providers.base import ProviderClient, RepoInfo
 
 __all__ = ["BitbucketProvider", "normalize_bitbucket_slug"]
 
@@ -146,16 +148,28 @@ class BitbucketProvider(ProviderClient):
         data = self._request_json("GET", f"{self._api_base}/user")
         return {"login": _extract_bb_login(data), "provider": self.config.name}
 
+    def _next_page_url(self, data: dict[str, Any]) -> str:
+        raw_next = _str_field(data, "next")
+        if not raw_next:
+            return ""
+        return validate_same_origin(self._api_base, raw_next, context="Bitbucket")
+
     def list_repos(self) -> list[RepoInfo]:
         """List paginated repositories for the configured workspace."""
         workspace = quote(self.config.namespace, safe="")
         url = f"{self._api_base}/repositories/{workspace}?pagelen=100"
         repos: list[RepoInfo] = []
+        pages = 0
         while url:
+            pages += 1
+            if pages > MAX_PAGINATION_PAGES:
+                raise AuthNetworkError(
+                    f"Provider '{self.config.name}' exceeded pagination limit ({MAX_PAGINATION_PAGES})."
+                )
             data = self._request_json("GET", url)
             values = data.get("values", [])
             repos.extend(self._to_repo_info(item) for item in values)
-            url = _str_field(data, "next")
+            url = self._next_page_url(data)
         return repos
 
     def get_repo(self, name: str) -> RepoInfo | None:

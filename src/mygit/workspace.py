@@ -9,8 +9,9 @@ from pathlib import Path
 from typing import Any
 
 from mygit.config import AppConfig, MirrorPipelineConfig, ProviderConfig
+from mygit.config_validation import safe_repo_child_path
 from mygit.errors import ConfigError, ExitCode, MyGitError, redact_secrets
-from mygit.git_runner import GitResult, GitRunOptions, run_git
+from mygit.git_runner import GitResult, GitRunOptions, run_git, validate_git_url
 from mygit.providers import (
     ProviderClient,
     RepoInfo,
@@ -96,8 +97,9 @@ def _extract_clone_detail(res: GitResult) -> str:
 
 def _execute_git_clone(repo: RepoInfo, dest: Path, timeout_sec: int) -> dict[str, Any]:
     try:
+        safe_url = validate_git_url(repo.ssh_url)
         res = run_git(
-            ["clone", repo.ssh_url, str(dest)],
+            ["clone", "--", safe_url, str(dest)],
             GitRunOptions(timeout_sec=timeout_sec),
         )
     except MyGitError as exc:
@@ -123,7 +125,15 @@ def _clone_single_repo(
     options: WorkspaceCloneOptions,
     timeout_sec: int,
 ) -> dict[str, Any]:
-    dest = target_dir / repo.name
+    try:
+        dest = safe_repo_child_path(target_dir, repo.name)
+    except MyGitError as exc:
+        return {
+            "repo": repo.name,
+            "path": "",
+            "status": "FAILED",
+            "detail": redact_secrets(exc.message),
+        }
     if dest.exists():
         return {"repo": repo.name, "path": str(dest), "status": "SKIPPED_EXISTS"}
     if options.dry_run:

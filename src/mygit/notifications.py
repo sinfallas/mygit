@@ -8,7 +8,7 @@ from typing import Any
 
 from mygit.config import NotificationsConfig
 from mygit.errors import MyGitError, redact_secrets
-from mygit.providers.base import HttpRequestSpec, http_json_request
+from mygit.http_client import HttpRequestSpec, http_json_request
 
 
 @dataclass(frozen=True)

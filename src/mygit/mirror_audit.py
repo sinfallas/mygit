@@ -234,3 +234,38 @@ def mirror_status(
     errors = _count_report_errors(reports)
     code = ExitCode.PARTIAL_FAILURE if errors else ExitCode.OK
     return {"pipelines": reports, "errors": errors, "exit_code": int(code)}
+
+
+_SYNC_STATUS_BUCKETS: dict[str, str] = {
+    "SYNCED": "synced",
+    "CREATED_AND_SYNCED": "synced",
+    "SKIPPED": "skipped",
+    "WOULD_SYNC": "skipped",
+    "WOULD_CREATE": "skipped",
+    "DIVERGED": "diverged",
+    "FAILED": "failed",
+}
+
+
+def tally_sync_results(items: list[dict[str, Any]]) -> dict[str, int]:
+    """Aggregate per-target mirror sync outcomes into summary counters."""
+    counts = {"synced": 0, "created": 0, "skipped": 0, "diverged": 0, "failed": 0}
+    for item in items:
+        bucket = _SYNC_STATUS_BUCKETS.get(str(item["status"]))
+        if bucket is not None:
+            counts[bucket] += 1
+        if item.get("created") or item["status"] == "WOULD_CREATE":
+            counts["created"] += 1
+    return counts
+
+
+def resolve_sync_exit_code(items: list[dict[str, Any]]) -> ExitCode:
+    """Resolve semantic exit code across mirror sync results."""
+    error_codes = [
+        i.get("exit_code") for i in items if i["status"] in {"FAILED", "DIVERGED"}
+    ]
+    if not error_codes:
+        return ExitCode.OK
+    if set(error_codes) == {int(ExitCode.GUARDRAIL_BLOCKED)}:
+        return ExitCode.GUARDRAIL_BLOCKED
+    return ExitCode.PARTIAL_FAILURE

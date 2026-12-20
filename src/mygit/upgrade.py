@@ -12,7 +12,7 @@ from typing import Any
 
 from mygit.config import SafetyConfig
 from mygit.errors import AuthNetworkError, ConfigError, ExitCode, MyGitError
-from mygit.providers.base import (
+from mygit.http_client import (
     HttpRequestSpec,
     HttpResponse,
     ensure_http_ok,
