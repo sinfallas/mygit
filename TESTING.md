@@ -1,6 +1,6 @@
-# 🛡️ Testing Strategy & Verification Matrix (TESTING.md) — mygit (`v2.5.1`)
+# 🛡️ Testing Strategy & Verification Matrix (TESTING.md) — mygit (`v2.5.2`)
 
-- **QA-11X Tier:** `standard`
+- **QA-11X Tier:** `enterprise`
 - **Detected Stacks:** `python` (pure Python 3.11+ stdlib)
 - **Rule Zero (Local Only):** All linters, type checks, security scanners, and test suites execute locally inside non-root ephemeral Docker containers (`sinfallas/base-python-uv:3.15`, `--rm --restart=no --network none`). No cloud CI / GitHub Actions workflows are used.
 

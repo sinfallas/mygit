@@ -1,3 +1,18 @@
+mygit (2.5.2-1) unstable; urgency=medium
+
+  * Eliminate SSRF/DNS-rebinding TOCTOU in http_client.py with pre-DNS
+    resolution, IPv4-mapped IPv6 unwrapping (not ip.is_global), and IP-pinned
+    HTTP(S) connections preserving TLS SNI.
+  * Harden safety.py and worktree_ops.py with O_NOFOLLOW, regular-file checks,
+    npm_ token detection, and full content scanning on worktree copy_files;
+    neutralize malicious repo .git/config hooks and core.sshCommand in
+    git_runner.py.
+  * Promote repository to QA-11X Enterprise tier (FINOS CALM, boundaries,
+    PR CI workflow, blocking mutmut gate at 90.49% MSI, Bash kcov, Thin-Repo
+    cleanup, and 0600 .env* permission gate).
+
+ -- Jesus Palencia <sinfallas@gmail.com>  Tue, 22 Dec 2026 19:55:00 +0000
+
 mygit (2.5.1-1) unstable; urgency=medium
 
   * Surface per-repository failure counts, single-line redacted error summaries

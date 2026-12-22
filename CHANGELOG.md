@@ -2,7 +2,7 @@
 
 All notable changes to **mygit** are documented in this file (Keep a Changelog / SemVer).
 
-## [Unreleased]
+## [2.5.2] - 2026-12-22
 
 ### Security
 - **Enterprise Promotion & Ola 0 Hardening (`SEG-01`, `SEG-19`, `SEG-20`, `ARQ-06`, `QA-09`, `QA-11`)**:

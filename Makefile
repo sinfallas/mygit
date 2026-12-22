@@ -39,7 +39,7 @@ qa-live-smoke:
 qa-bats:
 	@echo "🧪 [11X] Running BATS + kcov + ShellCheck for shell scripts and hooks..."
 	@docker run --rm --restart=no --network none --read-only --cap-drop=ALL --security-opt=no-new-privileges:true \
-		--memory=512m --pids-limit=128 --tmpfs /tmp:size=64M,nosuid,nodev \
+		--memory=512m --pids-limit=128 --tmpfs /tmp:rw,exec,nosuid,nodev,size=64M \
 		-u "$(QA_UID):$(QA_GID)" -e HOME=/tmp -e QA11X_INSIDE_DOCKER=1 \
 		-v "$(PROJECT_DIR):/repo:ro" -w /repo \
 		sinfallas/base-bash-qa@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d \
