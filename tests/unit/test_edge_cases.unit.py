@@ -339,15 +339,17 @@ def test_req_008_providers_http_and_tls_edges(
     https_spec = HttpRequestSpec(
         method="GET", url="https://example.com/a", headers={}, verify_tls=True
     )
-    conn_v = _make_connection(urlsplit(https_spec.url), https_spec)
-    assert isinstance(conn_v, http.client.HTTPSConnection)
-    conn_v.close()
-    https_nv = HttpRequestSpec(
-        method="GET", url="https://example.com/a", headers={}, verify_tls=False
-    )
-    conn_nv = _make_connection(urlsplit(https_nv.url), https_nv)
-    assert isinstance(conn_nv, http.client.HTTPSConnection)
-    conn_nv.close()
+    fake_dns = [(2, 1, 6, "", ("93.184.216.34", 443))]
+    with patch("mygit.http_client.socket.getaddrinfo", return_value=fake_dns):
+        conn_v = _make_connection(urlsplit(https_spec.url), https_spec)
+        assert isinstance(conn_v, http.client.HTTPSConnection)
+        conn_v.close()
+        https_nv = HttpRequestSpec(
+            method="GET", url="https://example.com/a", headers={}, verify_tls=False
+        )
+        conn_nv = _make_connection(urlsplit(https_nv.url), https_nv)
+        assert isinstance(conn_nv, http.client.HTTPSConnection)
+        conn_nv.close()
 
     with pytest.raises(AuthNetworkError):
         http_json_request(

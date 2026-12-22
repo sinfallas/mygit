@@ -43,7 +43,7 @@ Changelog = "https://github.com/sinfallas/mygit/blob/master/CHANGELOG.md"
 mygit = "mygit.cli:main"
 
 [build-system]
-requires = ["setuptools>=77.0"]
+requires = ["setuptools>=77.0,<79.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
@@ -101,3 +101,14 @@ max-returns = 4
 strict = true
 python_version = "3.11"
 mypy_path = "src"
+
+[tool.mutmut]
+source_paths = ["src/mygit/"]
+only_mutate = [
+    "src/mygit/safety.py",
+    "src/mygit/worktree_ops.py",
+]
+also_copy = ["debian", "architecture", ".agents", ".github", "scripts", ".qa-11x.json", "README.md", "Makefile", ".env.example", "CHANGELOG.md", "mygit"]
+mutate_only_covered_lines = true
+pytest_add_cli_args = ["-x", "--no-cov", "-p", "no:deepeval", "--import-mode=importlib", "-m", "not integration and not live"]
+pytest_add_cli_args_test_selection = ["tests/unit/"]

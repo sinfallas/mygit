@@ -217,7 +217,8 @@ def test_req_004_batch_omits_empty_hint_and_refresh_all_outputs(
 
     # --quiet-ok on all-OK batch still stays compact.
     ok_ws = tmp_path / "ok_ws"
-    init_local_repo(ok_ws / "only_ok", origin=bare_ok)
+    bare_only_ok = init_bare_repo(tmp_path / "only_ok.git")
+    init_local_repo(ok_ws / "only_ok", origin=bare_only_ok)
     assert run_cli(["refresh-all", "--quiet-ok"], cwd=ok_ws) == 0
     assert capsys.readouterr().out.strip() == "refresh-all: OK"
 

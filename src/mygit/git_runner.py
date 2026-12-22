@@ -111,10 +111,14 @@ def _inject_hardened_git_config(env: dict[str, str]) -> None:
         count = max(0, int(env.get("GIT_CONFIG_COUNT", "0")))
     except ValueError:
         count = 0
-    for key, value in (
+    hardened: list[tuple[str, str]] = [
         ("protocol.ext.allow", "never"),
         ("core.fsmonitor", "false"),
-    ):
+        ("core.hooksPath", "/dev/null"),
+    ]
+    if "GIT_SSH_COMMAND" in env:
+        hardened.append(("core.sshCommand", env["GIT_SSH_COMMAND"]))
+    for key, value in hardened:
         env[f"GIT_CONFIG_KEY_{count}"] = key
         env[f"GIT_CONFIG_VALUE_{count}"] = value
         count += 1
@@ -125,7 +129,6 @@ def build_git_env(options: GitRunOptions) -> dict[str, str]:
     """Build process environment for Git (non-TTY fail-fast, REQ-015)."""
     env = strip_sensitive_env()
     env.setdefault("LC_ALL", "C")
-    _inject_hardened_git_config(env)
     non_tty = (
         options.non_interactive
         if options.non_interactive is not None
@@ -133,6 +136,7 @@ def build_git_env(options: GitRunOptions) -> dict[str, str]:
     )
     if non_tty:
         _apply_non_tty_env(env)
+    _inject_hardened_git_config(env)
     if options.env_extra:
         env.update(options.env_extra)
     return env

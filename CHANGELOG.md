@@ -4,6 +4,12 @@ All notable changes to **mygit** are documented in this file (Keep a Changelog /
 
 ## [Unreleased]
 
+### Security
+- **Enterprise Promotion & Ola 0 Hardening (`SEG-01`, `SEG-19`, `SEG-20`, `ARQ-06`, `QA-09`, `QA-11`)**:
+  - Eliminated SSRF/DNS-rebinding TOCTOU in `src/mygit/http_client.py` with pre-DNS resolution, IPv4-mapped IPv6 unwrapping (`not ip.is_global`), and IP-pinned HTTP(S) connections preserving TLS SNI.
+  - Hardened `src/mygit/safety.py` and `src/mygit/worktree_ops.py` with `O_NOFOLLOW` + regular-file verification, `npm_` token detection, and full content scanning on worktree `copy_files`; neutralized malicious repo `.git/config` hooks and `core.sshCommand` via `GIT_CONFIG_*` injection in `src/mygit/git_runner.py`.
+  - Promoted `.qa-11x.json` to `enterprise`, added FINOS CALM (`architecture/mygit.calm.json`), `.agents/boundaries.json`, `.github/CODEOWNERS`, `.github/workflows/qa-11x-pr.yml`, blocking `mutmut_gates.py` (`MSI >= 80%`), `kcov` on `qa-bats`, `COVERAGE_FILE=/tmp/.coverage`, `.env*` `0600` check in `scripts/verificar-secretos.sh`, removed dead web scripts (`scripts/audit-edge.sh`, `scripts/auditar-pagespeed.sh`) and duplicated `.agents/scripts/` (Thin-Repo), and added Ola 0 unit/BATS tests + EARS spec `docs/specs/features/v252-enterprise-and-ola0-hardening.spec.md`.
+
 ### Changed
 - Migrated `pyproject.toml` license metadata to PEP 639 SPDX expression (`license = "GPL-2.0-only"`, `license-files = ["LICENSE", "COPYING", "AUTHORS"]`, `setuptools>=77.0`) and removed the deprecated license classifier.
 

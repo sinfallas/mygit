@@ -1,15 +1,22 @@
 {
   "schemaVersion": 3,
-  "tier": "standard",
+  "tier": "enterprise",
   "tierConfirmedByUser": true,
   "lang": "en",
-  "stacks": ["python"],
+  "stacks": [
+    "python",
+    "bash-scripts"
+  ],
+  "roadmapPolicy": "living",
+  "specsDir": "docs/specs/features",
   "governanceDocs": {
     "CHANGELOG.md": "enabled",
     "TESTING.md": "enabled",
     "SECURITY.md": "enabled",
-    "ROADMAP.md": "enabled"
+    "ROADMAP.md": "enabled",
+    ".agents/boundaries.json": "enabled",
+    "architecture/calm.json": "enabled",
+    ".github/CODEOWNERS": "enabled"
   },
-  "ruleZeroEphemeralDocker": true,
-  "roadmapPolicy": "living"
+  "ruleZeroEphemeralDocker": true
 }

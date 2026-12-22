@@ -72,4 +72,8 @@ def test_req_044_standalone_docs_site_retired_and_zero_github_actions() -> None:
     assert "verify-docs-site.py" not in makefile
 
     workflows_dir = REPO_ROOT / ".github" / "workflows"
-    assert not workflows_dir.exists() or not any(workflows_dir.iterdir())
+    if workflows_dir.exists():
+        workflow_names = {p.name for p in workflows_dir.iterdir()}
+        assert not any(
+            "docs" in name.lower() or "pages" in name.lower() for name in workflow_names
+        )

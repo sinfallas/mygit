@@ -64,12 +64,53 @@ teardown() {
   [ "$status" -eq 0 ]
 }
 
-@test "instalar-hooks.sh syntax is valid bash" {
+@test "instalar-hooks.sh installs hooks in isolated git repo via QA11X_REPO_ROOT" {
   run bash -n "$REPO_ROOT/instalar-hooks.sh"
   [ "$status" -eq 0 ]
+
+  mkdir -p "$TEST_TMP/hookrepo"
+  git -C "$TEST_TMP/hookrepo" init -q
+  run env QA11X_REPO_ROOT="$TEST_TMP/hookrepo" PATH="/usr/bin:/bin" bash "$REPO_ROOT/instalar-hooks.sh"
+  [ "$status" -eq 0 ]
+  [ -x "$TEST_TMP/hookrepo/.git/hooks/pre-commit" ]
+  [ -x "$TEST_TMP/hookrepo/.git/hooks/pre-push" ]
+}
+
+@test "limpieza.sh, generar-sbom-cyclonedx.sh, and actualizar-grafos-graphify.sh CLI options" {
+  run bash "$REPO_ROOT/scripts/limpieza.sh" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"limpieza.sh"* ]]
+
+  run bash "$REPO_ROOT/scripts/generar-sbom-cyclonedx.sh" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"sbom.cyclonedx.json"* ]]
+
+  run bash "$REPO_ROOT/scripts/generar-sbom-cyclonedx.sh" --invalid-opt
+  [ "$status" -eq 1 ]
+
+  run bash "$REPO_ROOT/scripts/actualizar-grafos-graphify.sh" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Graphify"* ]]
+}
+
+@test "verificar-secretos.sh rejects world/group-readable .env files (SEG-01)" {
+  mkdir -p "$TEST_TMP/envperm"
+  printf '.env.*\n' > "$TEST_TMP/envperm/.gitignore"
+  printf 'ok\n' > "$TEST_TMP/envperm/README.md"
+  printf 'KEY=value\n' > "$TEST_TMP/envperm/.env.secret"
+  chmod 0644 "$TEST_TMP/envperm/.env.secret"
+  git -C "$TEST_TMP/envperm" init -q
+  git -C "$TEST_TMP/envperm" add .gitignore README.md
+  pushd "$TEST_TMP/envperm" >/dev/null
+  run bash "$REPO_ROOT/scripts/verificar-secretos.sh"
+  popd >/dev/null
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"permisos inseguros"* ]]
 }
 
 @test "all project shell scripts pass bash -n syntax check" {
+  [ ! -e "$REPO_ROOT/scripts/audit-edge.sh" ]
+  [ ! -e "$REPO_ROOT/scripts/auditar-pagespeed.sh" ]
   for script in "$REPO_ROOT"/scripts/*.sh; do
     bash -n "$script"
   done

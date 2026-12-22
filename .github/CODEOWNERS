@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-only
+* @sinfallas
+/.github/ @sinfallas
+/architecture/ @sinfallas
+/src/mygit/safety.py @sinfallas
+/src/mygit/http_client.py @sinfallas
+/src/mygit/git_runner.py @sinfallas
+/src/mygit/worktree_ops.py @sinfallas

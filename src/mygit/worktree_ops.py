@@ -11,7 +11,7 @@ from mygit.config import SafetyConfig
 from mygit.errors import ConfigError, GuardrailError, MyGitError
 from mygit.fs_safety import parse_ahead_behind, parse_porcelain_counts
 from mygit.git_runner import GitRunOptions, run_git
-from mygit.safety import matches_secret_glob
+from mygit.safety import matches_secret_glob, scan_file_content
 
 
 @dataclass(frozen=True)
@@ -123,6 +123,24 @@ def _enforce_seed_safety(
         )
 
 
+def _enforce_seed_content_safety(
+    rel: str,
+    src: Path,
+    safety: SafetyConfig,
+    *,
+    allow_risky: bool,
+) -> None:
+    if allow_risky or not safety.block_secret_files:
+        return
+    finding = scan_file_content(src)
+    if finding is not None:
+        raise GuardrailError(
+            f"Worktree seeding blocked secret content ({finding}) in: {rel}",
+            hint="Remove the secret or pass --allow-risky explicitly.",
+            details={"path": rel, "reason": finding},
+        )
+
+
 def _resolve_plan_entry(
     source_repo: Path,
     rel: str,
@@ -134,11 +152,12 @@ def _resolve_plan_entry(
     _enforce_seed_safety(rel, resolved_rel, safety, allow_risky=options.allow_risky)
     if not src.exists():
         return None
-    if not src.is_file():
+    if src.is_symlink() or not src.is_file():
         raise ConfigError(
-            f"Worktree copy_files supports regular files only: {rel}",
-            hint="List individual files instead of directories in copy_files.",
+            f"Worktree copy_files supports regular non-symlink files only: {rel}",
+            hint="List individual regular files instead of directories or symlinks.",
         )
+    _enforce_seed_content_safety(rel, src, safety, allow_risky=options.allow_risky)
     return src
 
 

@@ -217,5 +217,20 @@ if [ "${#MATCHED_FILES[@]}" -gt 0 ]; then
   exit 1
 fi
 
+if [ "${EXPLICIT_TARGETS}" -eq 0 ]; then
+  while IFS= read -r -d '' local_env; do
+    base_env="$(basename "${local_env}")"
+    case "${base_env}" in
+      *.example | *.template | *.sample) continue ;;
+    esac
+    mode_oct="$(stat -c '%a' "${local_env}" 2>/dev/null || stat -f '%Lp' "${local_env}" 2>/dev/null || echo "")"
+    if [ -n "${mode_oct}" ] && [ $((8#${mode_oct} & 8#077)) -ne 0 ]; then
+      echo "🚨 ERROR: Archivo de secretos local '${local_env}' con permisos inseguros ${mode_oct}; se requiere chmod 0600 (SEG-01)." >&2
+      exit 1
+    fi
+  done < <(find . -maxdepth 3 \( -name '.env' -o -name '.env.*' \) -type f \
+    -not -path './.git/*' -not -path '*/node_modules/*' -not -path './.agents/*' -not -path './tests/*' -print0 2>/dev/null)
+fi
+
 echo "✔ [Secretos] 0 secretos expuestos (${#FILTERED_FILES[@]} archivos escaneados, ${IGNORED_COUNT} supresiones secret-scan-ignore)."
 exit 0

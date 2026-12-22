@@ -354,11 +354,15 @@ def test_seg_02a_git_url_validation_and_env_hardening(
     monkeypatch.setenv("GIT_CONFIG_KEY_0", "user.name")
     monkeypatch.setenv("GIT_CONFIG_VALUE_0", "tester")
     env = build_git_env(GitRunOptions())
-    assert env["GIT_CONFIG_COUNT"] == "3"
+    assert env["GIT_CONFIG_COUNT"] == "5"
     assert env["GIT_CONFIG_KEY_1"] == "protocol.ext.allow"
     assert env["GIT_CONFIG_VALUE_1"] == "never"
     assert env["GIT_CONFIG_KEY_2"] == "core.fsmonitor"
     assert env["GIT_CONFIG_VALUE_2"] == "false"
+    assert env["GIT_CONFIG_KEY_3"] == "core.hooksPath"
+    assert env["GIT_CONFIG_VALUE_3"] == "/dev/null"
+    assert env["GIT_CONFIG_KEY_4"] == "core.sshCommand"
+    assert "BatchMode=yes" in env["GIT_CONFIG_VALUE_4"]
 
     recorded: list[list[str]] = []
 

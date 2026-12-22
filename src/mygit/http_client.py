@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import ipaddress
 import json
+import socket
 import ssl
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -38,6 +39,7 @@ _METADATA_HOSTNAMES = frozenset(
 )
 _METADATA_NETWORKS = (
     ipaddress.ip_network("169.254.0.0/16"),
+    ipaddress.ip_network("100.100.100.200/32"),
     ipaddress.ip_network("fd00:ec2::254/128"),
 )
 
@@ -85,6 +87,32 @@ def redact_url(url: str) -> str:
     )
 
 
+def _unwrap_ip(
+    addr: ipaddress.IPv4Address | ipaddress.IPv6Address,
+) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        return addr.ipv4_mapped
+    return addr
+
+
+def _is_metadata_ip(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    unwrapped = _unwrap_ip(addr)
+    return any(unwrapped in net for net in _METADATA_NETWORKS)
+
+
+def _is_disallowed_ip(
+    addr: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    *,
+    allow_local_loopback: bool,
+) -> bool:
+    unwrapped = _unwrap_ip(addr)
+    if _is_metadata_ip(unwrapped):
+        return True
+    if allow_local_loopback and unwrapped.is_loopback:
+        return False
+    return not unwrapped.is_global
+
+
 def _is_metadata_host(host: str) -> bool:
     clean = host.strip().lower().rstrip(".")
     if clean in _METADATA_HOSTNAMES:
@@ -93,7 +121,7 @@ def _is_metadata_host(host: str) -> bool:
         addr = ipaddress.ip_address(clean)
     except ValueError:
         return False
-    return any(addr in net for net in _METADATA_NETWORKS)
+    return _is_metadata_ip(addr)
 
 
 def _effective_port(parsed: SplitResult) -> int:
@@ -121,20 +149,92 @@ def validate_same_origin(base_url: str, next_url: str, *, context: str = "API") 
     return next_url
 
 
+def _lookup_host_infos(clean: str, port: int) -> list[Any]:
+    try:
+        infos = socket.getaddrinfo(clean, port, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise AuthNetworkError(
+            f"DNS resolution failed for host '{clean}': {exc}"
+        ) from exc
+    if not infos:
+        raise AuthNetworkError(f"No IP addresses resolved for host '{clean}'")
+    return list(infos)
+
+
+def _resolve_pinned_ip(
+    host: str,
+    port: int,
+    *,
+    allow_local_loopback: bool,
+) -> str:
+    clean = host.strip().lower().rstrip(".")
+    if clean in _METADATA_HOSTNAMES:
+        raise AuthNetworkError(f"Blocked link-local metadata endpoint: {clean}")
+    resolved: list[str] = []
+    for info in _lookup_host_infos(clean, port):
+        raw_ip = str(info[4][0]).split("%", 1)[0]
+        addr = ipaddress.ip_address(raw_ip)
+        if _is_disallowed_ip(addr, allow_local_loopback=allow_local_loopback):
+            raise AuthNetworkError(
+                f"Blocked non-public resolved IP '{raw_ip}' for host '{clean}'"
+            )
+        resolved.append(raw_ip)
+    return resolved[0]
+
+
+class _PinnedHTTPConnection(http.client.HTTPConnection):
+    """HTTPConnection pinned to a pre-validated IP to prevent DNS rebinding."""
+
+    pinned_ip: str = ""
+
+    def connect(self) -> None:
+        target = self.pinned_ip or self.host
+        self.sock = socket.create_connection((target, self.port), self.timeout)
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """HTTPSConnection pinned to a pre-validated IP while preserving TLS SNI."""
+
+    pinned_ip: str = ""
+    tls_context: ssl.SSLContext | None = None
+
+    def connect(self) -> None:
+        target = self.pinned_ip or self.host
+        raw_sock = socket.create_connection((target, self.port), self.timeout)
+        ctx = self.tls_context or ssl.create_default_context()
+        self.sock = ctx.wrap_socket(raw_sock, server_hostname=self.host)
+
+
 def _make_connection(
     parsed: SplitResult, spec: HttpRequestSpec
 ) -> http.client.HTTPConnection:
     host = parsed.hostname or ""
+    port = _effective_port(parsed)
+    pinned_ip = _resolve_pinned_ip(
+        host, port, allow_local_loopback=spec.allow_insecure_http
+    )
     if parsed.scheme == "https":
         ctx = (
             ssl.create_default_context()
             if spec.verify_tls
             else ssl._create_unverified_context()  # noqa: S323  # nosec B323
         )
-        return http.client.HTTPSConnection(
-            host, port=parsed.port, timeout=spec.timeout_sec, context=ctx
+        conn_tls = _PinnedHTTPSConnection(
+            host,
+            port=parsed.port,
+            timeout=spec.timeout_sec,
+            context=ctx,
         )
-    return http.client.HTTPConnection(host, port=parsed.port, timeout=spec.timeout_sec)
+        conn_tls.pinned_ip = pinned_ip
+        conn_tls.tls_context = ctx
+        return conn_tls
+    conn_http = _PinnedHTTPConnection(
+        host,
+        port=parsed.port,
+        timeout=spec.timeout_sec,
+    )
+    conn_http.pinned_ip = pinned_ip
+    return conn_http
 
 
 def _parse_url_or_raise(url: str) -> SplitResult:

@@ -1,0 +1,26 @@
+{
+  "rules_sets": [
+    {
+      "kind": "independence",
+      "modules": [
+        "src/mygit",
+        "scripts",
+        "debian",
+        "architecture"
+      ]
+    },
+    {
+      "kind": "forbidden",
+      "rules": [
+        {
+          "source": "src/mygit",
+          "forbidden": [
+            "scripts",
+            "debian",
+            "architecture"
+          ]
+        }
+      ]
+    }
+  ]
+}

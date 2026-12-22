@@ -10,7 +10,7 @@ from pathlib import Path
 def git(cwd: Path, *args: str) -> str:
     """Run git in a temporary test repository."""
     res = subprocess.run(
-        ["git", *args],
+        ["git", "-c", "pack.threads=1", *args],
         cwd=str(cwd),
         capture_output=True,
         text=True,

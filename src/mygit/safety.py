@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import errno
 import fnmatch
+import os
 import re
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,6 +24,7 @@ _CONTENT_SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("openai_or_api_key", re.compile(r"sk-[A-Za-z0-9_-]{20,}")),
     ("pem_private_key", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
     ("aws_access_key", re.compile(r"AKIA[0-9A-Z]{16}")),
+    ("npm_token", re.compile(r"npm_[A-Za-z0-9]{30,}")),
 )
 _MAX_TEXT_SCAN_BYTES = 10 * 1024 * 1024
 
@@ -73,24 +77,24 @@ def ensure_branch_not_protected(
         )
 
 
-def _step_porcelain_entry(entry: str) -> tuple[str | None, int]:
-    status_code = entry[:2]
-    rel_path = entry[3:]
-    step = 2 if ("R" in status_code or "C" in status_code) else 1
-    kept = rel_path if ("D" not in status_code and rel_path) else None
-    return kept, step
+def _is_rename_or_copy(status_code: str) -> bool:
+    return "R" in status_code or "C" in status_code
+
+
+def _non_empty_nul_entries(raw: str) -> list[str]:
+    return [item for item in raw.split("\0") if item]
 
 
 def _changed_paths(repo: Path) -> list[str]:
     res = run_git_checked(["status", "--porcelain=v1", "-z"], GitRunOptions(cwd=repo))
-    entries = [item for item in res.stdout.split("\0") if item]
+    it = iter(_non_empty_nul_entries(res.stdout))
     paths: list[str] = []
-    idx = 0
-    while idx < len(entries):
-        kept, step = _step_porcelain_entry(entries[idx])
-        if kept is not None:
-            paths.append(kept)
-        idx += step
+    for entry in it:
+        status_code, rel_path = entry[:2], entry[3:]
+        if _is_rename_or_copy(status_code):
+            next(it, None)
+        if "D" not in status_code and rel_path:
+            paths.append(rel_path)
     return paths
 
 
@@ -114,19 +118,50 @@ def _decode_scannable_text(raw: bytes) -> str | None:
     return raw.decode("utf-8", errors="ignore")
 
 
-def _scan_file_content(file_path: Path) -> str | None:
+def _open_nofollow_fd(file_path: Path) -> tuple[int, str | None]:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     try:
-        with file_path.open("rb") as handle:
-            raw = handle.read(_MAX_TEXT_SCAN_BYTES)
+        return os.open(file_path, flags), None
+    except OSError as exc:
+        err = "symlink_forbidden" if exc.errno == errno.ELOOP else "unreadable_file"
+        return -1, err
+
+
+def _read_regular_nofollow_bytes(file_path: Path) -> tuple[bytes | None, str | None]:
+    fd, open_err = _open_nofollow_fd(file_path)
+    if open_err is not None:
+        return None, open_err
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None, "non_regular_file"
+        with os.fdopen(fd, "rb") as handle:
+            fd = -1
+            return handle.read(_MAX_TEXT_SCAN_BYTES), None
     except OSError:
-        return "unreadable_file"
-    text = _decode_scannable_text(raw)
-    if text is None:
-        return None
+        return None, "unreadable_file"
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
+def _match_content_secret(text: str) -> str | None:
     for label, pattern in _CONTENT_SECRET_PATTERNS:
         if pattern.search(text):
             return label
     return None
+
+
+def scan_file_content(file_path: Path) -> str | None:
+    """Open file with O_NOFOLLOW and scan bounded text for secret patterns."""
+    raw, err = _read_regular_nofollow_bytes(file_path)
+    if err is not None or raw is None:
+        return err
+    text = _decode_scannable_text(raw)
+    return _match_content_secret(text) if text is not None else None
+
+
+def _scan_file_content(file_path: Path) -> str | None:
+    return scan_file_content(file_path)
 
 
 def _secret_findings_for_file(

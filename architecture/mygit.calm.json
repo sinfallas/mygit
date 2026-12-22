@@ -1,0 +1,154 @@
+{
+  "$schema": "https://calm.finos.org/release/1.2/meta/calm.json",
+  "metadata": [
+    {
+      "qa-11x": {
+        "standard": "QA-11X v3.24",
+        "version": "2.5.1",
+        "project": "mygit",
+        "tier": "enterprise",
+        "owner": "Tecno Consultores"
+      }
+    }
+  ],
+  "unique-id": "mygit-enterprise-architecture",
+  "name": "mygit CLI Enterprise Architecture (FINOS CALM)",
+  "description": "Zero-dependency Python stdlib Git automation, multi-remote mirroring, worktree, and AI-agent guardrail CLI.",
+  "nodes": [
+    {
+      "unique-id": "mygit-cli",
+      "node-type": "service",
+      "name": "mygit CLI Dispatcher (src/mygit/cli.py)",
+      "description": "Stdlib CLI parser supporting Dual-UX (--json / --quiet), non-TTY fail-fast confirmation, and MYGIT_READ_ONLY=1 enforcement."
+    },
+    {
+      "unique-id": "mygit-safety-guard",
+      "node-type": "service",
+      "name": "Safety & Secret Content Guard (safety.py / worktree_ops.py)",
+      "description": "Atomic O_NOFOLLOW secret scanner blocking credentials, PEM keys, npm tokens, symlinks, and protected-branch mutations."
+    },
+    {
+      "unique-id": "mygit-git-runner",
+      "node-type": "service",
+      "name": "Hardened Git Subprocess Runner (git_runner.py)",
+      "description": "Subprocess executor enforcing protocol.ext.allow=never, core.fsmonitor=false, core.hooksPath=/dev/null, and sanitized SSH BatchMode."
+    },
+    {
+      "unique-id": "mygit-http-client",
+      "node-type": "service",
+      "name": "Pinned-IP Anti-SSRF HTTP(S) Client (http_client.py / notifications.py)",
+      "description": "Stdlib HTTPS client with pre-DNS resolution, global-only IP verification (unwrapping ipv4_mapped), IP-pinned TLS SNI sockets, and same-origin pagination."
+    },
+    {
+      "unique-id": "mygit-local-git",
+      "node-type": "database",
+      "name": "Local Git Repositories & Worktrees",
+      "description": "Local working trees, bare repositories, and 0600 TOML configuration files (~/.config/mygit/config.toml)."
+    },
+    {
+      "unique-id": "mygit-remote-forges",
+      "node-type": "system",
+      "name": "Remote Git Forges & Webhook Targets",
+      "description": "GitHub, GitLab, Bitbucket, Forgejo APIs and optional post-mirror notification endpoints accessed over HTTPS."
+    }
+  ],
+  "relationships": [
+    {
+      "unique-id": "rel-cli-to-safety",
+      "description": "CLI enforces read-only, protected branch, and secret content guardrails before mutating operations.",
+      "relationship-type": {
+        "connects": {
+          "source": { "node": "mygit-cli" },
+          "destination": { "node": "mygit-safety-guard" }
+        }
+      }
+    },
+    {
+      "unique-id": "rel-cli-to-git-runner",
+      "description": "CLI dispatches hardened Git invocations with stripped sensitive environment variables.",
+      "relationship-type": {
+        "connects": {
+          "source": { "node": "mygit-cli" },
+          "destination": { "node": "mygit-git-runner" }
+        }
+      }
+    },
+    {
+      "unique-id": "rel-cli-to-http",
+      "description": "Mirroring and notification workflows use the pre-DNS pinned-IP HTTPS client.",
+      "relationship-type": {
+        "connects": {
+          "source": { "node": "mygit-cli" },
+          "destination": { "node": "mygit-http-client" }
+        }
+      }
+    },
+    {
+      "unique-id": "rel-git-runner-to-local",
+      "description": "Hardened Git runner inspects or updates local repositories and worktrees.",
+      "relationship-type": {
+        "connects": {
+          "source": { "node": "mygit-git-runner" },
+          "destination": { "node": "mygit-local-git" }
+        }
+      }
+    },
+    {
+      "unique-id": "rel-http-to-forges",
+      "description": "Pinned-IP HTTPS requests to GitHub, GitLab, Bitbucket, Forgejo, and webhooks.",
+      "relationship-type": {
+        "connects": {
+          "source": { "node": "mygit-http-client" },
+          "destination": { "node": "mygit-remote-forges" }
+        }
+      }
+    }
+  ],
+  "controls": {
+    "rule-zero-ephemeral-docker": {
+      "description": "All linters, tests, BATS+kcov, mutmut, and Trivy scans execute in non-root ephemeral offline Docker containers (QA_MAX_CONCURRENT_CONTAINERS=1).",
+      "nodes": ["mygit-cli", "mygit-safety-guard", "mygit-git-runner", "mygit-http-client"],
+      "relationships": ["rel-cli-to-safety", "rel-cli-to-git-runner"],
+      "requirements": [
+        {
+          "requirement-url": "https://calm.finos.org/release/1.2/meta/control-requirement.json",
+          "config": {
+            "control-id": "QA-11X-RULE-ZERO",
+            "name": "Rule Zero Non-Root Ephemeral Execution",
+            "description": "Strictly serialized non-root Docker QA with --network none and cap_drop ALL."
+          }
+        }
+      ]
+    },
+    "anti-ssrf-pre-dns-pinning": {
+      "description": "Pre-DNS socket.getaddrinfo validation rejecting non-global IPs (including metadata and ipv4_mapped) with IP-pinned HTTPS SNI connections.",
+      "nodes": ["mygit-http-client", "mygit-remote-forges"],
+      "relationships": ["rel-cli-to-http", "rel-http-to-forges"],
+      "requirements": [
+        {
+          "requirement-url": "https://calm.finos.org/release/1.2/meta/control-requirement.json",
+          "config": {
+            "control-id": "STIG-SSRF-PRE-DNS",
+            "name": "Pre-DNS Anti-SSRF & IP Pinning",
+            "description": "Prevent DNS rebinding and cloud metadata exfiltration across providers and notifications."
+          }
+        }
+      ]
+    },
+    "git-guardrail-and-secret-nofollow": {
+      "description": "Enforce MYGIT_READ_ONLY=1, protected branch blocks, core.hooksPath=/dev/null, protocol.ext.allow=never, and O_NOFOLLOW secret content scanning on worktree seeding.",
+      "nodes": ["mygit-safety-guard", "mygit-git-runner", "mygit-local-git"],
+      "relationships": ["rel-cli-to-safety", "rel-git-runner-to-local"],
+      "requirements": [
+        {
+          "requirement-url": "https://calm.finos.org/release/1.2/meta/control-requirement.json",
+          "config": {
+            "control-id": "QA-GIT-GATE-01",
+            "name": "Git Hardening & Atomic Secret Guard",
+            "description": "Block arbitrary hook/SSH execution from untrusted repos and prevent symlink/secret leaks."
+          }
+        }
+      ]
+    }
+  }
+}

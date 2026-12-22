@@ -3,20 +3,21 @@
 
 services:
   qa-backend:
-    image: sinfallas/base-python-uv:3.15@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653
+    image: sinfallas/base-python-uv:3.15@sha256:f6a7cb6b8944065617848b8fe875580e75e0296c318fff4a0465b89f1390610c
     hostname: mygit_qa_backend
     pull_policy: if_not_present
     mem_limit: 2g
     restart: "no"
+    init: true
     cpus: "${QA_CPU_LIMIT:-2.0}"
-    pids_limit: 256
+    pids_limit: 1024
     network_mode: none
     user: "${QA_UID:-1000}:${QA_GID:-1000}"
     cap_drop:
       - ALL
     read_only: true
     tmpfs:
-      - /tmp:size=256M,exec,nosuid,nodev
+      - /tmp:size=1024M,exec,nosuid,nodev
     security_opt:
       - no-new-privileges:true
     environment:

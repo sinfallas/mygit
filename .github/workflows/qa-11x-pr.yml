@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: GPL-2.0-only
+name: QA-11X Enterprise PR Gate
+
+on:
+  pull_request:
+    branches: [master, main]
+  push:
+    branches: [master, main]
+
+permissions:
+  contents: read
+
+jobs:
+  qa-11x-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Verify secrets & 0600 local .env permissions
+        run: ./scripts/verificar-secretos.sh
+
+      - name: Lint, typecheck, complexity & Bandit SAST (Rule Zero)
+        run: make qa-lint
+
+      - name: Unit, integration & BATS+kcov suites (Rule Zero)
+        run: make qa-unit && make qa-integration && make qa-bats
+
+      - name: Mutation testing gate (mutmut MSI >= 80%)
+        run: make qa-mutation
