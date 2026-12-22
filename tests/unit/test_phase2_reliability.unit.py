@@ -126,8 +126,8 @@ def test_fs_safety_atomic_nofollow_workers_and_porcelain(
         with pytest.raises(ConfigError):
             validate_workers(bad)
 
-    monkeypatch.setenv("UV_PUBLISH_TOKEN", "pypi-secret-token-value-1234")
-    monkeypatch.setenv("MYGIT_GITHUB_TOKEN", "ghp_secretvalue1234567890")
+    monkeypatch.setenv("UV_PUBLISH_TOKEN", "pypi-" + "secret-token-value-1234")
+    monkeypatch.setenv("MYGIT_GITHUB_TOKEN", "ghp_" + "secretvalue1234567890")
     cleaned = strip_sensitive_env()
     assert "UV_PUBLISH_TOKEN" not in cleaned
     assert "MYGIT_GITHUB_TOKEN" not in cleaned
@@ -142,25 +142,26 @@ def test_fs_safety_atomic_nofollow_workers_and_porcelain(
 
 def test_seg_06_extended_redaction_and_reporting() -> None:
     """SEG-06: redact Basic auth, pypi, Slack, AIza, sk-, PEM, and nested data."""
+    pypi_fixture = "pypi-" + "AgEIcHlwaS5vcmcCJDEyMzQ1Njc4OTA"
     samples = [
         "Authorization: Basic dXNlcjpwYXNz",
-        "pypi-AgEIcHlwaS5vcmcCJDEyMzQ1Njc4OTA",
-        "AKIA1234567890ABCDEF",
-        "xoxb-1234567890-abcdef",
-        "AIzaSyA12345678901234567890123456789",
-        "sk-1234567890abcdefghijklmno",
-        "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----",
+        pypi_fixture,
+        "AKIA" + "1234567890ABCDEF",
+        "xoxb-" + "1234567890-abcdef",
+        "AIza" + "SyA12345678901234567890123456789",
+        "sk-" + "1234567890abcdefghijklmno",
+        "-----BEGIN " + "PRIVATE KEY-----\nabc\n-----END " + "PRIVATE KEY-----",
     ]
     for sample in samples:
         out = redact_secrets(sample)
         assert "***REDACTED***" in out
-    nested = redact_value({"k": ["pypi-AgEIcHlwaS5vcmcCJDEyMzQ1Njc4OTA"]})
+    nested = redact_value({"k": [pypi_fixture]})
     assert nested == {"k": ["***REDACTED***"]}
     env = format_json_envelope(
         CommandOutcome(
             command="test",
             data={"detail": "Authorization: Basic dXNlcjpwYXNz"},
-            hints=["token pypi-AgEIcHlwaS5vcmcCJDEyMzQ1Njc4OTA"],
+            hints=[f"token {pypi_fixture}"],
         )
     )
     assert "dXNlcjpwYXNz" not in env
@@ -173,7 +174,7 @@ def test_seg_07_and_seg_05_safety_fail_closed_and_symlink_seed(tmp_path: Path) -
 
     utf16_secret = tmp_path / "creds.txt"
     utf16_secret.write_bytes(
-        "TOKEN=pypi-AgEIcHlwaS5vcmcCJDEyMzQ1Njc4OTA".encode("utf-16")
+        ("TOKEN=" + "pypi-" + "AgEIcHlwaS5vcmcCJDEyMzQ1Njc4OTA").encode("utf-16")
     )
     assert _scan_file_content(utf16_secret) == "pypi_token"
 

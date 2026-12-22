@@ -2,6 +2,12 @@
 
 All notable changes to **mygit** are documented in this file (Keep a Changelog / SemVer).
 
+## [Unreleased]
+
+### Fixed
+- Constructed synthetic secret test fixtures dynamically in `tests/unit/test_phase2_reliability.unit.py` so `./scripts/verificar-secretos.sh` passes cleanly on full-repository CI checkouts.
+- Passed `--no-cov` to `make qa-integration` so the single integration test does not fail `pyproject.toml`'s global `--cov-fail-under=95` gate (already enforced by `make qa-unit`) under isolated `COVERAGE_FILE=/tmp/.coverage`.
+
 ## [2.5.2] - 2026-12-22
 
 ### Security

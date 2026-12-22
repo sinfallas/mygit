@@ -27,7 +27,7 @@ qa-unit:
 qa-integration:
 	@echo "🧪 [11X] Running Local Integration Tests (bare Git repos + local HTTP mock)..."
 	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" -e COVERAGE_FILE=/tmp/.coverage -e PYTHONPATH=/app/src $(SERVICE_NAME) bash -euo pipefail -c '\
-		pytest -q --tb=short -o cache_dir=/tmp/pytest-cache -m "integration" --cov-report=term-missing:skip-covered'
+		pytest -q --tb=short --no-cov -o cache_dir=/tmp/pytest-cache -m "integration"'
 
 qa-live-smoke:
 	@echo "🌐 [11X] Running Opt-In Live Sandbox Smoke Tests (requires MYGIT_LIVE_TEST=1; MYGIT_GITHUB_TOKEN optional)..."
