@@ -13,7 +13,7 @@ from typing import Any
 
 from mygit.config import SafetyConfig
 from mygit.errors import ConfigError, ExitCode
-from mygit.fs_safety import atomic_write_text
+from mygit.fs_safety import atomic_write_text, strip_sensitive_env
 from mygit.safety import ensure_writable
 
 SERVICE_UNIT_NAME = "mygit-mirror.service"
@@ -57,10 +57,13 @@ def _validate_unit_value(field_name: str, value: str) -> str:
 
 def _resolve_mygit_bin(options: TimerInstallOptions) -> str:
     raw = _validate_unit_value("mygit_bin", options.mygit_bin).strip()
-    if raw:
-        return raw
-    detected = shutil.which("mygit")
-    return detected if detected else "mygit"
+    candidate = raw or (shutil.which("mygit") or "")
+    if not candidate or not Path(candidate).is_absolute():
+        raise ConfigError(
+            "Could not resolve an absolute path for the 'mygit' binary.",
+            hint="Ensure 'mygit' is installed in PATH or pass an absolute mygit_bin.",
+        )
+    return candidate
 
 
 def _escape_systemd_arg(value: str) -> str:
@@ -123,6 +126,7 @@ def _default_systemctl(args: list[str]) -> tuple[bool, str]:
             capture_output=True,
             text=True,
             timeout=SYSTEMCTL_TIMEOUT_SEC,
+            env=strip_sensitive_env(),
             check=False,
         )
     except subprocess.TimeoutExpired:
@@ -231,6 +235,22 @@ def _remove_unit_files(udir: Path) -> list[str]:
     return removed
 
 
+def _absent_remove_result(udir: Path) -> dict[str, Any]:
+    return {
+        "status": "absent",
+        "unit_dir": str(udir),
+        "removed": [],
+        "systemctl_disabled": False,
+        "systemctl_reloaded": False,
+        "systemctl_detail": "Timer unit files were not installed.",
+        "exit_code": int(ExitCode.OK),
+    }
+
+
+def _has_installed_units(udir: Path) -> bool:
+    return any((udir / name).exists() for name in (TIMER_UNIT_NAME, SERVICE_UNIT_NAME))
+
+
 def timer_remove(
     safety: SafetyConfig,
     unit_dir: Path | None = None,
@@ -240,6 +260,8 @@ def timer_remove(
     """Disable and remove systemd --user timer and service units (REQ-035)."""
     ensure_writable(safety, "timer remove")
     udir = _resolve_unit_dir(unit_dir)
+    if not _has_installed_units(udir):
+        return _absent_remove_result(udir)
     disabled, disable_detail = _run_systemctl(
         ["disable", "--now", TIMER_UNIT_NAME], systemctl_runner
     )
@@ -247,7 +269,7 @@ def timer_remove(
     reloaded, reload_detail = _run_systemctl(["daemon-reload"], systemctl_runner)
     code = ExitCode.OK if (disabled and reloaded) else ExitCode.PARTIAL_FAILURE
     return {
-        "status": "removed" if removed else "absent",
+        "status": "removed",
         "unit_dir": str(udir),
         "removed": removed,
         "systemctl_disabled": disabled,

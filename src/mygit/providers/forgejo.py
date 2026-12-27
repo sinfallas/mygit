@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 from urllib.parse import quote
 
@@ -13,12 +14,15 @@ from mygit.http_client import (
     HttpResponse,
     ensure_http_ok,
     http_json_request,
+    validate_same_origin,
 )
 from mygit.providers.base import ProviderClient, RepoInfo
+from mygit.version import __version__
 
 __all__ = ["ForgejoProvider"]
 
 _PAGE_LIMIT = 50
+_NEXT_LINK_RE = re.compile(r'<([^>]+)>;\s*rel="next"')
 
 
 def _normalize_forgejo_api(config: ProviderConfig) -> str:
@@ -50,7 +54,7 @@ class ForgejoProvider(ProviderClient):
         return {
             "Authorization": f"token {token}",
             "Accept": "application/json",
-            "User-Agent": "mygit/2.2",
+            "User-Agent": f"mygit/{__version__}",
         }
 
     def _raw_request(
@@ -69,10 +73,27 @@ class ForgejoProvider(ProviderClient):
                 timeout_sec=self.timeout_sec,
                 verify_tls=self.config.verify_tls,
                 allow_insecure_http=self.config.allow_insecure_http,
+                allow_private_network=self.config.allow_private_network,
                 secrets=(token,),
             )
         )
         return resp, token
+
+    def _request_json_with_headers(
+        self,
+        method: str,
+        url: str,
+        payload: dict[str, Any] | None = None,
+    ) -> tuple[Any, dict[str, str]]:
+        resp, token = self._raw_request(method, url, payload=payload)
+        ok_codes = (200, 201) if method == "POST" else (200,)
+        data = ensure_http_ok(
+            resp,
+            provider_name=self.config.name,
+            secrets=(token,),
+            ok_statuses=ok_codes,
+        )
+        return data, resp.headers
 
     def _request_json(
         self,
@@ -80,14 +101,8 @@ class ForgejoProvider(ProviderClient):
         url: str,
         payload: dict[str, Any] | None = None,
     ) -> Any:
-        resp, token = self._raw_request(method, url, payload=payload)
-        ok_codes = (200, 201) if method == "POST" else (200,)
-        return ensure_http_ok(
-            resp,
-            provider_name=self.config.name,
-            secrets=(token,),
-            ok_statuses=ok_codes,
-        )
+        data, _ = self._request_json_with_headers(method, url, payload=payload)
+        return data
 
     def _to_repo_info(self, raw: dict[str, Any]) -> RepoInfo:
         name = str(raw["name"])
@@ -122,22 +137,74 @@ class ForgejoProvider(ProviderClient):
         data = self._request_json("GET", f"{self._api_base}/user")
         return {"login": _extract_login(data), "provider": self.config.name}
 
+    def _list_base_endpoint(self) -> tuple[str, bool]:
+        auth = self.check_auth()
+        if str(auth["login"]).lower() == self.config.namespace.lower():
+            return f"{self._api_base}/user/repos", True
+        owner = quote(self.config.namespace, safe="")
+        return f"{self._api_base}/orgs/{owner}/repos", False
+
+    def _next_from_total_header(
+        self, base_endpoint: str, page: int, total_raw: str, seen_total: int
+    ) -> str | None:
+        try:
+            total = int(total_raw)
+        except ValueError:
+            return None
+        if seen_total < total:
+            return f"{base_endpoint}?page={page + 1}&limit={_PAGE_LIMIT}"
+        return None
+
+    def _next_page_url(
+        self,
+        base_endpoint: str,
+        headers: dict[str, str],
+        counts: tuple[int, int, int],
+    ) -> str | None:
+        page, page_count, seen_total = counts
+        if "link" in headers:
+            match = _NEXT_LINK_RE.search(headers["link"])
+            return (
+                validate_same_origin(self._api_base, match.group(1), context="Forgejo")
+                if match
+                else None
+            )
+        total_raw = headers.get("x-total-count", "").strip()
+        if total_raw:
+            return self._next_from_total_header(
+                base_endpoint, page, total_raw, seen_total
+            )
+        if page_count >= _PAGE_LIMIT:
+            return f"{base_endpoint}?page={page + 1}&limit={_PAGE_LIMIT}"
+        return None
+
+    def _extract_page_items(
+        self, data: list[dict[str, Any]], *, filter_owner: bool
+    ) -> list[RepoInfo]:
+        if filter_owner:
+            return self._filter_page(data)
+        return [self._to_repo_info(item) for item in data]
+
     def list_repos(self) -> list[RepoInfo]:
-        """List paginated repositories matching the configured namespace."""
+        """List paginated repositories for the configured user or org."""
+        base_endpoint, filter_owner = self._list_base_endpoint()
         repos: list[RepoInfo] = []
+        url: str | None = f"{base_endpoint}?page=1&limit={_PAGE_LIMIT}"
         page = 1
-        while True:
+        seen_total = 0
+        while url:
             if page > MAX_PAGINATION_PAGES:
                 raise AuthNetworkError(
                     f"Provider '{self.config.name}' exceeded pagination limit ({MAX_PAGINATION_PAGES})."
                 )
-            url = f"{self._api_base}/user/repos?page={page}&limit={_PAGE_LIMIT}"
-            data = self._request_json("GET", url)
+            data, headers = self._request_json_with_headers("GET", url)
             if not data:
                 break
-            repos.extend(self._filter_page(data))
-            if len(data) < _PAGE_LIMIT:
-                break
+            seen_total += len(data)
+            repos.extend(self._extract_page_items(data, filter_owner=filter_owner))
+            url = self._next_page_url(
+                base_endpoint, headers, (page, len(data), seen_total)
+            )
             page += 1
         return repos
 

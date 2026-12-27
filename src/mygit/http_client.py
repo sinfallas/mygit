@@ -9,9 +9,9 @@ import socket
 import ssl
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
-from urllib.parse import SplitResult, urlsplit, urlunsplit
+from urllib.parse import SplitResult, urljoin, urlsplit, urlunsplit
 
 from mygit.errors import AuthNetworkError, redact_secrets
 
@@ -25,7 +25,9 @@ class _ReadableHttpResponse(Protocol):
 
 
 TRANSIENT_HTTP_STATUSES = frozenset({429, 502, 503, 504})
+_REDIRECT_STATUSES = frozenset({301, 302, 307, 308})
 MAX_HTTP_ATTEMPTS = 3
+MAX_HTTP_REDIRECTS = 3
 MAX_RETRY_DELAY_SEC = 10.0
 MAX_HTTP_RESPONSE_BYTES = 16 * 1024 * 1024
 MAX_PAGINATION_PAGES = 200
@@ -41,6 +43,13 @@ _METADATA_NETWORKS = (
     ipaddress.ip_network("169.254.0.0/16"),
     ipaddress.ip_network("100.100.100.200/32"),
     ipaddress.ip_network("fd00:ec2::254/128"),
+)
+_PRIVATE_NETWORKS = (
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("100.64.0.0/10"),
+    ipaddress.ip_network("fc00::/7"),
 )
 
 
@@ -60,12 +69,14 @@ class HttpRequestSpec:
     method: str
     url: str
     headers: Mapping[str, str]
-    payload: Mapping[str, Any] | None = None
+    payload: Mapping[str, Any] | str | None = None
     timeout_sec: int = 30
     verify_tls: bool = True
     allow_insecure_http: bool = False
+    allow_private_network: bool = False
     secrets: tuple[str, ...] = ()
     max_response_bytes: int = MAX_HTTP_RESPONSE_BYTES
+    follow_redirects: bool = True
 
 
 def _format_netloc(parsed: SplitResult, host: str) -> str:
@@ -100,17 +111,36 @@ def _is_metadata_ip(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool
     return any(unwrapped in net for net in _METADATA_NETWORKS)
 
 
+def _is_private_or_cgnat(
+    addr: ipaddress.IPv4Address | ipaddress.IPv6Address,
+) -> bool:
+    return any(addr in net for net in _PRIVATE_NETWORKS)
+
+
+def _is_permitted_non_global(
+    unwrapped: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    allow_local_loopback: bool,
+    allow_private_network: bool,
+) -> bool:
+    if unwrapped.is_loopback:
+        return allow_local_loopback or allow_private_network
+    return allow_private_network and _is_private_or_cgnat(unwrapped)
+
+
 def _is_disallowed_ip(
     addr: ipaddress.IPv4Address | ipaddress.IPv6Address,
     *,
     allow_local_loopback: bool,
+    allow_private_network: bool = False,
 ) -> bool:
     unwrapped = _unwrap_ip(addr)
     if _is_metadata_ip(unwrapped):
         return True
-    if allow_local_loopback and unwrapped.is_loopback:
+    if unwrapped.is_global:
         return False
-    return not unwrapped.is_global
+    return not _is_permitted_non_global(
+        unwrapped, allow_local_loopback, allow_private_network
+    )
 
 
 def _is_metadata_host(host: str) -> bool:
@@ -166,6 +196,7 @@ def _resolve_pinned_ip(
     port: int,
     *,
     allow_local_loopback: bool,
+    allow_private_network: bool = False,
 ) -> str:
     clean = host.strip().lower().rstrip(".")
     if clean in _METADATA_HOSTNAMES:
@@ -174,7 +205,11 @@ def _resolve_pinned_ip(
     for info in _lookup_host_infos(clean, port):
         raw_ip = str(info[4][0]).split("%", 1)[0]
         addr = ipaddress.ip_address(raw_ip)
-        if _is_disallowed_ip(addr, allow_local_loopback=allow_local_loopback):
+        if _is_disallowed_ip(
+            addr,
+            allow_local_loopback=allow_local_loopback,
+            allow_private_network=allow_private_network,
+        ):
             raise AuthNetworkError(
                 f"Blocked non-public resolved IP '{raw_ip}' for host '{clean}'"
             )
@@ -201,8 +236,12 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
     def connect(self) -> None:
         target = self.pinned_ip or self.host
         raw_sock = socket.create_connection((target, self.port), self.timeout)
-        ctx = self.tls_context or ssl.create_default_context()
-        self.sock = ctx.wrap_socket(raw_sock, server_hostname=self.host)
+        try:
+            ctx = self.tls_context or ssl.create_default_context()
+            self.sock = ctx.wrap_socket(raw_sock, server_hostname=self.host)
+        except BaseException:
+            raw_sock.close()
+            raise
 
 
 def _make_connection(
@@ -211,7 +250,10 @@ def _make_connection(
     host = parsed.hostname or ""
     port = _effective_port(parsed)
     pinned_ip = _resolve_pinned_ip(
-        host, port, allow_local_loopback=spec.allow_insecure_http
+        host,
+        port,
+        allow_local_loopback=spec.allow_insecure_http,
+        allow_private_network=spec.allow_private_network,
     )
     if parsed.scheme == "https":
         ctx = (
@@ -262,6 +304,9 @@ def _encode_body_and_headers(
     req_headers = {"Accept": "application/json", **spec.headers}
     if spec.payload is None:
         return None, req_headers
+    if isinstance(spec.payload, str):
+        req_headers.setdefault("Content-Type", "text/plain; charset=utf-8")
+        return spec.payload.encode("utf-8"), req_headers
     req_headers.setdefault("Content-Type", "application/json")
     return json.dumps(spec.payload).encode("utf-8"), req_headers
 
@@ -308,6 +353,39 @@ def retry_delay_sec(headers: Mapping[str, str], attempt: int) -> float:
     return float(min(0.5 * (2.0**attempt), MAX_RETRY_DELAY_SEC))
 
 
+def _should_follow_redirect(spec: HttpRequestSpec, resp: HttpResponse) -> bool:
+    if not spec.follow_redirects or resp.status not in _REDIRECT_STATUSES:
+        return False
+    if not resp.headers.get("location", "").strip():
+        return False
+    return resp.status in {307, 308} or spec.method.upper() in {"GET", "HEAD"}
+
+
+def _next_redirect_spec(
+    origin_url: str, current: HttpRequestSpec, location: str
+) -> HttpRequestSpec:
+    target = urljoin(current.url, location.strip())
+    validate_same_origin(origin_url, target, context="HTTP redirect")
+    return replace(current, url=target)
+
+
+def _call_with_redirects(parsed: SplitResult, spec: HttpRequestSpec) -> HttpResponse:
+    current_spec = spec
+    current_parsed = parsed
+    for _ in range(MAX_HTTP_REDIRECTS + 1):
+        resp = _single_http_call(current_parsed, current_spec)
+        if not _should_follow_redirect(current_spec, resp):
+            return resp
+        current_spec = _next_redirect_spec(
+            spec.url, current_spec, resp.headers["location"]
+        )
+        current_parsed = _validate_request_url(current_spec)
+    raise AuthNetworkError(
+        f"Exceeded maximum same-origin HTTP redirects ({MAX_HTTP_REDIRECTS}): "
+        f"{redact_url(spec.url)}"
+    )
+
+
 def http_json_request(
     spec: HttpRequestSpec,
     *,
@@ -317,12 +395,12 @@ def http_json_request(
     """Execute HTTP(S) request with bounded backoff on 429/502/503/504 (REQ-002, REQ-024)."""
     parsed = _validate_request_url(spec)
     attempts = max(1, max_attempts)
-    last_response = _single_http_call(parsed, spec)
+    last_response = _call_with_redirects(parsed, spec)
     for attempt in range(attempts - 1):
         if last_response.status not in TRANSIENT_HTTP_STATUSES:
             return last_response
         sleeper(retry_delay_sec(last_response.headers, attempt))
-        last_response = _single_http_call(parsed, spec)
+        last_response = _call_with_redirects(parsed, spec)
     return last_response
 
 
@@ -351,6 +429,7 @@ def ensure_http_ok(
 
 __all__ = [
     "MAX_HTTP_ATTEMPTS",
+    "MAX_HTTP_REDIRECTS",
     "MAX_HTTP_RESPONSE_BYTES",
     "MAX_PAGINATION_PAGES",
     "MAX_RETRY_DELAY_SEC",

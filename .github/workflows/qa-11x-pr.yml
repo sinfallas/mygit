@@ -19,14 +19,19 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Verify secrets & 0600 local .env permissions
-        run: ./scripts/verificar-secretos.sh
-
-      - name: Lint, typecheck, complexity & Bandit SAST (Rule Zero)
+      - name: Lint, secrets, typecheck, complexity & Bandit SAST (Rule Zero)
         run: make qa-lint
 
-      - name: Unit, integration & BATS+kcov suites (Rule Zero)
+      - name: Unit, integration & BATS+kcov+shfmt suites (Rule Zero)
         run: make qa-unit && make qa-integration && make qa-bats
+
+      - name: IaC & dependency vulnerability audit (Trivy Rule Zero)
+        run: ./scripts/auditar-infra.sh
+
+      - name: Validate FINOS CALM architecture manifest (Rule Zero)
+        run: |
+          docker compose -f docker-compose.qa.yml run --rm -T -u "$(id -u):$(id -g)" qa-backend \
+            python3 -c 'import json, pathlib; d = json.loads(pathlib.Path("architecture/mygit.calm.json").read_text()); assert d.get("nodes") and d.get("relationships") and d.get("controls"), "Invalid CALM manifest"'
 
       - name: Mutation testing gate (mutmut MSI >= 80%)
         run: make qa-mutation

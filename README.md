@@ -22,7 +22,7 @@ sudo apt update
 sudo apt install mygit
 ```
 
-### PyPI (`mygit-cli`) — Linux, macOS & Windows
+### PyPI (`mygit-cli`) — Linux & macOS (Windows via WSL2)
 
 ```bash
 # Recommended isolated CLI installs:
@@ -95,7 +95,7 @@ Full bilingual documentation is published in the unified 11X portal at **[https:
 
 ## Testing, Security & License
 
-- **Testing Strategy:** [TESTING.md](https://github.com/sinfallas/mygit/blob/master/TESTING.md) (offline ephemeral Docker QA: `qa-lint`, `qa-unit`, `qa-integration`, `qa-bats`).
+- **Testing Strategy:** [TESTING.md](https://github.com/sinfallas/mygit/blob/master/TESTING.md) (offline ephemeral Docker QA: `qa-lint`, `qa-unit`, `qa-integration`, `qa-bats`, `qa-mutation`).
 - **Security Policy:** [SECURITY.md](https://github.com/sinfallas/mygit/blob/master/SECURITY.md).
 - **Release History:** [CHANGELOG.md](https://github.com/sinfallas/mygit/blob/master/CHANGELOG.md).
 - **License:** GNU General Public License v2.0 only (`GPL-2.0-only`) — see [LICENSE](https://github.com/sinfallas/mygit/blob/master/LICENSE).

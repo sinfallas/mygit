@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__ = "2.5.2"
+__version__ = "2.6.0"
 SCHEMA_VERSION = "1.0"
 
 __all__ = ["SCHEMA_VERSION", "__version__"]

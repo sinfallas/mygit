@@ -9,22 +9,24 @@ from typing import Any
 
 from mygit.config import AppConfig
 from mygit.daily import (
+    ResetOptions,
     UpOptions,
+    WorktreeCreateOptions,
     configure_identity,
     configure_signing,
-    reset_revision,
+    create_worktree,
+    reset_head,
     run_batch_subdirs,
     run_refresh_single,
     run_unlock_single,
     run_up_single,
     wt_add,
     wt_clean,
-    wt_create,
     wt_list,
     wt_rm,
 )
 from mygit.errors import ConfigError, ExitCode
-from mygit.human_views import format_batch_human
+from mygit.human_views import format_batch_human, format_single_up_human
 from mygit.remotes import (
     PushOptions,
     RemoteSyncOptions,
@@ -69,7 +71,7 @@ def _build_up_options(args: argparse.Namespace, config: AppConfig) -> UpOptions:
 def _outcome_human_lines(cmd: str, data: dict[str, Any], code: ExitCode) -> list[str]:
     if cmd.endswith("-all"):
         return format_batch_human(cmd, data)
-    return [f"{cmd}: {code.name}"]
+    return format_single_up_human(cmd, data, code)
 
 
 def handle_up(args: argparse.Namespace, config: AppConfig, cwd: Path) -> CommandOutcome:
@@ -110,7 +112,7 @@ def handle_refresh_unlock(
     def _op(repo: Path) -> dict[str, Any]:
         if is_refresh:
             return run_refresh_single(repo, dry_run=dry_run, timeout_sec=timeout)
-        return run_unlock_single(repo, dry_run=dry_run)
+        return run_unlock_single(repo, dry_run=dry_run, timeout_sec=timeout)
 
     workers = resolve_batch_workers(args, config) if is_refresh else 1
     data = (
@@ -178,6 +180,7 @@ def handle_remotes(
         dry_run=bool(args.dry_run),
         force=bool(args.force),
         repo_name=args.repo_name,
+        timeout_sec=config.defaults.git_timeout_sec,
     )
     if not opts.dry_run:
         ensure_writable(config.safety, "remotes sync")
@@ -194,8 +197,8 @@ def handle_remotes(
 def _wt_list_cmd(
     args: argparse.Namespace, config: AppConfig, cwd: Path
 ) -> CommandOutcome:
-    _ = (args, config)
-    items = wt_list(cwd)
+    _ = args
+    items = wt_list(cwd, timeout_sec=config.defaults.git_timeout_sec)
     lines = [f"{i['path']} [{i['branch'] or 'detached'}]" for i in items]
     return CommandOutcome(
         command="wt list", data={"worktrees": items}, human_lines=lines
@@ -206,7 +209,15 @@ def _wt_create_cmd(
     args: argparse.Namespace, config: AppConfig, cwd: Path
 ) -> CommandOutcome:
     ensure_writable(config.safety, "wt create")
-    data = wt_create(cwd, args.branch, base=args.base, path=args.path)
+    data = create_worktree(
+        cwd,
+        args.branch,
+        WorktreeCreateOptions(
+            base=args.base,
+            path=args.path,
+            timeout_sec=config.defaults.git_timeout_sec,
+        ),
+    )
     seed_files = (*config.worktree.copy_files, *tuple(args.copy_file))
     if seed_files:
         opts = WorktreeSeedOptions(
@@ -225,7 +236,12 @@ def _wt_clean_cmd(
 ) -> CommandOutcome:
     if not args.dry_run:
         ensure_writable(config.safety, "wt clean")
-    data = wt_clean(cwd, merged=bool(args.merged), dry_run=bool(args.dry_run))
+    data = wt_clean(
+        cwd,
+        merged=bool(args.merged),
+        dry_run=bool(args.dry_run),
+        timeout_sec=config.defaults.git_timeout_sec,
+    )
     return CommandOutcome(
         command="wt clean", data=data, human_lines=["Worktrees cleaned."]
     )
@@ -235,7 +251,9 @@ def _wt_add_cmd(
     args: argparse.Namespace, config: AppConfig, cwd: Path
 ) -> CommandOutcome:
     ensure_writable(config.safety, "wt add")
-    data = wt_add(cwd, args.path, args.branch)
+    data = wt_add(
+        cwd, args.path, args.branch, timeout_sec=config.defaults.git_timeout_sec
+    )
     return CommandOutcome(
         command="wt add", data=data, human_lines=[f"Worktree: {data['path']}"]
     )
@@ -245,7 +263,12 @@ def _wt_rm_cmd(
     args: argparse.Namespace, config: AppConfig, cwd: Path
 ) -> CommandOutcome:
     ensure_writable(config.safety, "wt rm")
-    data = wt_rm(cwd, args.path, force=bool(args.force))
+    data = wt_rm(
+        cwd,
+        args.path,
+        force=bool(args.force),
+        timeout_sec=config.defaults.git_timeout_sec,
+    )
     return CommandOutcome(
         command="wt rm", data=data, human_lines=[f"Removed: {data['path']}"]
     )
@@ -278,20 +301,36 @@ def handle_maintenance(
     ensure_writable(config.safety, cmd)
     if cmd in {"reset-soft", "reset-hard"}:
         hard = cmd == "reset-hard"
-        data = reset_revision(cwd, hard=hard, yes=bool(getattr(args, "yes", False)))
+        data = reset_head(
+            cwd,
+            ResetOptions(
+                hard=hard,
+                yes=bool(getattr(args, "yes", False)),
+                timeout_sec=config.defaults.git_timeout_sec,
+            ),
+        )
         return CommandOutcome(
             command=cmd, data=data, human_lines=[f"Revision reset ({data['mode']})."]
         )
     local_repo = cwd if bool(args.local) else None
     if cmd == "config":
         full_name = f"{args.first_name} {args.last_name}".strip()
-        data = configure_identity(full_name, args.email, local_repo=local_repo)
+        data = configure_identity(
+            full_name,
+            args.email,
+            local_repo=local_repo,
+            timeout_sec=config.defaults.git_timeout_sec,
+        )
         return CommandOutcome(
             command=cmd,
             data=data,
             human_lines=[f"Git identity configured ({data['scope']})."],
         )
-    data = configure_signing(args.signing_key, local_repo=local_repo)
+    data = configure_signing(
+        args.signing_key,
+        local_repo=local_repo,
+        timeout_sec=config.defaults.git_timeout_sec,
+    )
     return CommandOutcome(command=cmd, data=data, human_lines=["GPG signing enabled."])
 
 

@@ -64,7 +64,8 @@ def _register_start(rel_sub: Any, common: argparse.ArgumentParser) -> None:
         help="Skip fetching remote refs before starting",
     )
     p_start.add_argument("--dry-run", action="store_true", help="Plan without mutating")
-    p_start.add_argument(
+    start_ai = p_start.add_argument_group("AI / Automation options")
+    start_ai.add_argument(
         "--quiet-ok",
         action="store_true",
         help="Emit minimal summary on success (full detail on failure)",
@@ -81,10 +82,11 @@ def _register_notes(rel_sub: Any, common: argparse.ArgumentParser) -> None:
         "--from", dest="from_ref", default=None, help="Starting tag/ref"
     )
     p_notes.add_argument("--to", dest="to_ref", default="HEAD", help="Target ref")
-    p_notes.add_argument(
+    notes_ai = p_notes.add_argument_group("AI / Automation options")
+    notes_ai.add_argument(
         "--max-bytes", type=int, default=4096, help="Maximum serialized JSON bytes"
     )
-    p_notes.add_argument(
+    notes_ai.add_argument(
         "--include-markdown",
         action="store_true",
         help="Include rendered Markdown string alongside grouped sections in JSON",
@@ -164,6 +166,7 @@ def _handle_plan(
             base_branches=rel.base_branches,
             remote=rel.remote,
             tag_prefix=rel.tag_prefix,
+            timeout_sec=config.defaults.git_timeout_sec,
         ),
     )
     line = f"plan: {data['from_tag']} -> {data['new_tag']} ({data['new_branch']})"
@@ -190,6 +193,7 @@ def _handle_start(
             base_branches=rel.base_branches,
             remote=rel.remote,
             tag_prefix=rel.tag_prefix,
+            timeout_sec=config.defaults.git_timeout_sec,
         ),
         config.safety,
     )
@@ -221,6 +225,7 @@ def _handle_notes(
             max_bytes=int(args.max_bytes),
             tag_prefix=config.release.tag_prefix,
             include_markdown=bool(args.include_markdown),
+            timeout_sec=config.defaults.git_timeout_sec,
         ),
     )
     markdown = render_notes_markdown(data["sections"]).strip()

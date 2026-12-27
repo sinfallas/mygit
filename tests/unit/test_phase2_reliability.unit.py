@@ -6,6 +6,7 @@ import json
 import os
 import stat
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
@@ -67,6 +68,9 @@ class _LoopbackHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self) -> None:
+        if self.path == "/api/v1/user":
+            self._send_json(200, {"login": "alice"})
+            return
         if self.path.startswith("/api/v1/user/repos"):
             self._send_json(
                 200,
@@ -98,7 +102,9 @@ class _LoopbackHandler(BaseHTTPRequestHandler):
 def _start_loopback_server() -> tuple[HTTPServer, str]:
     server = HTTPServer(("127.0.0.1", 0), _LoopbackHandler)
     port = server.server_address[1]
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    )
     thread.start()
     return server, f"http://127.0.0.1:{port}"
 
@@ -184,7 +190,7 @@ def test_seg_07_and_seg_05_safety_fail_closed_and_symlink_seed(tmp_path: Path) -
     wt.mkdir()
     (src / ".env").write_text("SECRET=1", encoding="utf-8")
     (src / "safe.txt").symlink_to(src / ".env")
-    with pytest.raises(GuardrailError, match="secret-matching"):
+    with pytest.raises(ConfigError, match="regular non-symlink"):
         seed_worktree_files(
             src,
             wt,
@@ -219,11 +225,16 @@ def test_seg_10_timer_systemd_escaping_and_remove_exit_5(tmp_path: Path) -> None
     assert "-- daily-sync" in exec_start
 
     with pytest.raises(ConfigError, match="Invalid timer pipeline"):
-        _build_exec_start(TimerInstallOptions(pipeline="--force"))
+        _build_exec_start(
+            TimerInstallOptions(pipeline="--force", mygit_bin="/usr/bin/mygit")
+        )
 
+    udir = tmp_path / "units"
+    udir.mkdir()
+    (udir / "mygit-mirror.service").write_text("[Unit]\n", encoding="utf-8")
     res = timer_remove(
         SafetyConfig(),
-        unit_dir=tmp_path / "units",
+        unit_dir=udir,
         systemctl_runner=lambda _a: (False, "bus down"),
     )
     assert res["exit_code"] == int(ExitCode.PARTIAL_FAILURE)
@@ -429,8 +440,10 @@ def test_qa_06_git_runner_killpg_terminates_timed_out_subprocess(
 ) -> None:
     """QA-06: run_git uses start_new_session and kills timed-out process groups."""
     fake_git = tmp_path / "fake-git"
-    fake_git.write_text("#!/bin/sh\nsleep 10\n", encoding="utf-8")
+    fake_git.write_text("#!/bin/sh\nsleep 3\n", encoding="utf-8")
     os.chmod(fake_git, 0o700)
     monkeypatch.setattr("mygit.git_runner._resolve_binary", lambda _name: str(fake_git))
-    with pytest.raises(AuthNetworkError, match="Timed out"):
+    started = time.monotonic()
+    with pytest.raises(AuthNetworkError, match=r"Timed out \(1s\) running git fetch"):
         run_git(["fetch"], GitRunOptions(timeout_sec=1))
+    assert (time.monotonic() - started) < 2.5

@@ -9,23 +9,32 @@ from pathlib import Path
 from typing import Any
 
 from mygit.errors import ConfigError
-from mygit.git_runner import GitRunOptions, is_git_repo, run_git
+from mygit.git_runner import GitRunOptions, require_git_repo_root, run_git
 from mygit.release_semver import list_semver_tags
 
 SECTION_ORDER: tuple[str, ...] = (
     "Breaking Changes",
+    "Security",
     "Features",
     "Fixes",
     "Performance",
     "Refactor",
+    "Documentation",
     "Chores",
 )
 _TYPE_TO_SECTION: dict[str, str] = {
+    "security": "Security",
     "feat": "Features",
     "fix": "Fixes",
     "perf": "Performance",
     "refactor": "Refactor",
+    "docs": "Documentation",
     "chore": "Chores",
+    "build": "Chores",
+    "ci": "Chores",
+    "test": "Chores",
+    "style": "Chores",
+    "revert": "Fixes",
 }
 _CONVENTIONAL_RE = re.compile(r"^(?P<type>[a-z]+)(?:\([^)]*\))?(?P<bang>!)?:\s+.+")
 _MIN_NOTES_BYTES = 256
@@ -41,6 +50,7 @@ class ReleaseNotesOptions:
     max_bytes: int = 4096
     tag_prefix: str = "v"
     include_markdown: bool = False
+    timeout_sec: int = 300
 
 
 def _json_byte_len(payload: dict[str, Any]) -> int:
@@ -161,12 +171,36 @@ def _resolve_from_ref(repo: Path, options: ReleaseNotesOptions) -> str | None:
     return tags[-1][1] if tags else None
 
 
-def _read_commit_records(repo: Path, rev_range: str) -> list[tuple[str, str, str]]:
+def _validate_ref_arg(ref: str | None, label: str) -> None:
+    if ref and ref.startswith("-"):
+        raise ConfigError(f"Invalid {label} ref (cannot start with '-'): {ref!r}")
+
+
+def _repo_has_commits(repo: Path, timeout_sec: int) -> bool:
     res = run_git(
-        ["log", rev_range, "--no-merges", "--format=%h%x1f%s%x1f%b%x1e"],
-        GitRunOptions(cwd=repo),
+        ["rev-parse", "--verify", "--quiet", "HEAD"],
+        GitRunOptions(cwd=repo, timeout_sec=timeout_sec),
     )
-    return _parse_log_records(res.stdout) if res.returncode == 0 else []
+    return res.returncode == 0
+
+
+def _git_log_error_detail(stderr: str, stdout: str) -> str:
+    return stderr.strip() or stdout.strip() or "invalid ref"
+
+
+def _read_commit_records(
+    repo: Path, rev_range: str, *, strict_ref: bool, timeout_sec: int = 300
+) -> list[tuple[str, str, str]]:
+    res = run_git(
+        ["log", rev_range, "--no-merges", "--format=%h%x1f%s%x1f%b%x1e", "--"],
+        GitRunOptions(cwd=repo, timeout_sec=timeout_sec),
+    )
+    if res.returncode == 0:
+        return _parse_log_records(res.stdout)
+    if strict_ref or _repo_has_commits(repo, timeout_sec):
+        detail = _git_log_error_detail(res.stderr, res.stdout)
+        raise ConfigError(f"Invalid release notes git range '{rev_range}': {detail}")
+    return []
 
 
 def _format_rev_range(from_ref: str | None, to_ref: str) -> tuple[str, str]:
@@ -177,14 +211,19 @@ def _format_rev_range(from_ref: str | None, to_ref: str) -> tuple[str, str]:
 
 def collect_release_notes(repo: Path, options: ReleaseNotesOptions) -> dict[str, Any]:
     """Group non-merge Conventional Commits into bounded release notes (REQ-037)."""
-    if not is_git_repo(repo):
-        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
+    root = require_git_repo_root(repo, timeout_sec=options.timeout_sec)
     if options.max_bytes < _MIN_NOTES_BYTES:
         raise ConfigError(f"max_bytes must be >= {_MIN_NOTES_BYTES}.")
+    _validate_ref_arg(options.from_ref, "--from")
+    _validate_ref_arg(options.to_ref, "--to")
     from_label, rev_range = _format_rev_range(
-        _resolve_from_ref(repo, options), options.to_ref
+        _resolve_from_ref(root, options), options.to_ref
     )
-    grouped = _group_commits(_read_commit_records(repo, rev_range))
+    strict = bool(from_label) or options.to_ref != "HEAD"
+    records = _read_commit_records(
+        root, rev_range, strict_ref=strict, timeout_sec=options.timeout_sec
+    )
+    grouped = _group_commits(records)
     template: dict[str, Any] = {
         "from_ref": from_label,
         "to_ref": options.to_ref,

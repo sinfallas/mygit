@@ -1,23 +1,39 @@
-# EARS Specification — `mygit` Enterprise Governance & Ola 0 Security Hardening
+# EARS Specification — `mygit` Enterprise Governance, Ola 0 & v2.6.0 Hardening
 
+- **Spec-ID:** SPEC-MYGIT-V260-HARDENING
 - **Status:** APPROVED
-- **Standard:** QA-11X v3.24 (Enterprise)
-- **Scope:** `SEG-01`, `SEG-19`, `SEG-20`, `ARQ-06`, `QA-09`, `QA-11`
+- **Standard:** QA-11X v3.27 (Enterprise)
+- **Scope:** `SEG-01`, `SEG-19`, `SEG-20`, `ARQ-06`, `QA-09`, `QA-11`, `src/mygit/`, `scripts/`, `debian/`, `.github/`
+- **Updated:** 2026-12-27
+
+> Note: Renumbered from `REQ-041..REQ-045` to `REQ-050..REQ-054` to eliminate ID collisions with active `REQ-041` (`SPEC-MYGIT-V2-CORE`) and `REQ-044` (`SPEC-MYGIT-DOCS-SITE`), and extended with `REQ-055..REQ-060` for `v2.6.0`.
 
 ## EARS Requirements
 
-- **REQ-041:** IF `mygit.http_client` resolves a hostname to any non-global, private, CGNAT, loopback, metadata, or IPv4-mapped IPv6 address, THEN it SHALL reject the request fail-closed before connecting and connect directly to the validated IP while preserving TLS SNI.
-- **REQ-042:** IF a file passed to `seed_worktree_files` or `safety.py` is a symlink or contains secret patterns (including `npm_` tokens), THEN `mygit` SHALL reject it fail-closed using `O_NOFOLLOW` regular-file verification.
-- **REQ-043:** When executing Git subprocesses (`git_runner.py`), `mygit` SHALL inject `core.hooksPath=/dev/null`, `protocol.ext.allow=never`, `core.fsmonitor=false`, and safe `core.sshCommand` via `GIT_CONFIG_*` environment variables.
-- **REQ-044:** All packaging artifacts (`debian/*`), `__main__.py`, and shell scripts (`scripts/*.sh`, `instalar-hooks.sh`) SHALL be covered by automated tests with zero orphan web scripts (`audit-edge.sh`, `auditar-pagespeed.sh`).
-- **REQ-045:** `mygit` SHALL operate at `enterprise` tier with FINOS CALM (`architecture/mygit.calm.json`), `.agents/boundaries.json`, `CODEOWNERS`, PR workflow, Thin-Repo layout, and blocking mutation testing (`MSI >= 80%`).
+- **REQ-050** `[MUST]` (`Unwanted`): IF `mygit.http_client` resolves a hostname to any non-global, private, CGNAT, loopback, metadata, or IPv4-mapped IPv6 address without explicit `allow_private_network = true` (or `allow_insecure_http = true` for local loopback), THEN it SHALL reject the request fail-closed before connecting, connect directly to the validated IP while preserving TLS SNI, enforce at most `3` same-origin redirects (re-validating DNS/SSRF on every hop), and ALWAYS block cloud metadata networks (`169.254.0.0/16`, `100.100.100.200/32`, `fd00:ec2::254/128`) even when `allow_private_network = true`.
+- **REQ-051** `[MUST]` (`Unwanted`): IF a file passed to `seed_worktree_files` is a symlink (even in-repo) or contains secret patterns (including `npm_` 20+ char tokens), THEN `mygit` SHALL reject it fail-closed using `O_NOFOLLOW` regular-file verification before `.resolve()` and write seeded files atomically.
+- **REQ-052** `[MUST]` (`Ubiquitous`): When executing Git subprocesses (`git_runner.py`), `mygit` SHALL always inject `protocol.ext.allow=never`, `core.fsmonitor=false`, and safe `core.sshCommand` (in both TTY and non-TTY modes) via `GIT_CONFIG_*` environment variables, inject `core.hooksPath=/dev/null` on untrusted/read-only/mirror/clone operations (`allow_repo_hooks=False` default), allow local repository hooks (`allow_repo_hooks=True`) strictly on local user mutating commands (`up`, `sup`, `push`, `release tag`), and strip ambient secret environment variables across all subprocesses.
+- **REQ-053** `[MUST]` (`Ubiquitous`): All packaging artifacts (`debian/*`, POSIX `pyproject.toml` with `setuptools>=68.0` for Ubuntu 24.04 PPA compatibility), `__main__.py`, `mutmut_gates.py`, `./mygit`, `instalar-hooks.sh`, and `scripts/*.sh` SHALL be covered by automated tests (`shellcheck -x`, `shfmt -i 2 -ci -d`, BATS + `kcov >= 75%`, stdlib-only isolation) with zero orphan web scripts (`audit-edge.sh`, `auditar-pagespeed.sh`).
+- **REQ-054** `[MUST]` (`Ubiquitous`): `mygit` SHALL operate at `enterprise` tier (`QA-11X v3.27`) with FINOS CALM (`architecture/mygit.calm.json`), internal Python layer `.agents/boundaries.json`, `CODEOWNERS`, active PR CI workflow (`.github/workflows/qa-11x-pr.yml`), Thin-Repo layout, and blocking mutation testing (`MSI >= 80%`) across all core security & reliability modules (`safety`, `safety_staged`, `worktree_ops`, `http_client`, `git_runner`, `tokens`, `fs_safety`, `config_validation`, `errors`).
+- **REQ-055** `[MUST]` (`Unwanted`): WHEN scanning working trees or staged changes (`safety.py`, `safety_staged.py`), THE SYSTEM SHALL recurse untracked directories (`-uall`), inspect real staged Git index blobs via `git ls-files -s` + `git cat-file` when `--staged` is active, allow safe in-repo relative symlinks (validating globs and regular target content/size), and block escaping symlinks (`symlink_escape`) and sensitive targets.
+- **REQ-056** `[MUST]` (`Event-driven`): THE SYSTEM SHALL fail closed on unknown configuration keys/sections, non-string values, out-of-bounds `defaults.workers`, traversal in namespaces/`rename` targets, duplicate mirror targets, and broken `config.toml` symlinks; allow `mygit doctor` and `mygit init --force` to diagnose/repair broken or `0644` configs; resolve enclosing repositories from subdirectories on single-repo commands and real `--git-dir` in linked worktrees; propagate `ExitCode` from CLI `timer` subcommands; preserve unattempted failed remotes on `push --remotes <subset>` using `XDG_CACHE_HOME`; and never `chmod 0700` pre-existing parent directories.
+- **REQ-057** `[MUST]` (`Event-driven`): `diff-summary` SHALL accurately attribute deleted-file (`+++ /dev/null`) hunks using `-c core.quotePath=false` and `O_NOFOLLOW` untracked reads; `diff-summary --base`, `log-compact --since`, and `release notes --from/--to` SHALL reject leading `-` and fail closed with `ConfigError` (`exit 2`) on nonexistent refs; `context` SHALL strictly enforce `<= 4096 B`; and `agent-init --write` SHALL preserve existing file modes via `O_NOFOLLOW`.
+- **REQ-058** `[MUST]` (`Event-driven`): `release notes` SHALL include `Security` (`security:`) and `Documentation` (`docs:`) sections and map `build`/`ci`/`test`/`style`/`revert`; `release tag --notes-file` SHALL enforce `O_NOFOLLOW`; and `_invoke_git_editor` SHALL strip sensitive env and convert `OSError` into `MyGitError`.
+- **REQ-059** `[MUST]` (`Event-driven`): `GitHubProvider` and `ForgejoProvider` SHALL query `/orgs/{org}/repos` when `namespace` differs from the authenticated user; `ForgejoProvider` SHALL paginate via `Link` (`rel="next"`) and `X-Total-Count` headers; `BitbucketProvider` SHALL support optional `project_key` and `.strip("-.")` slug normalization; `workspace clone` SHALL expose `--no-private`; and `LocalBareProvider` SHALL reject leading `-`/control chars and ignore symlinks in `get_repo()`.
+- **REQ-060** `[MUST]` (`Event-driven`): `[notifications]` SHALL support `allow_private_network`, `verify_tls`, optional Bearer `token_env` (redacted), and human-readable `text/plain` `ntfy` payloads; `mygit upgrade` SHALL enforce `ensure_writable` before outbound PyPI requests; passive `update_notice` SHALL honor `config.safety.read_only` and cache network errors for `1h` (`O_NOFOLLOW`); and `mygit timer` SHALL require an absolute `ExecStart` binary path and make `timer remove` idempotent (`exit 0`, `status="absent"`) when no unit files exist.
 
 ## Conformance Matrix
 
 | REQ-ID | Priority | Status | Implementation | Verification Test | Notes |
-| --- | --- | --- | --- | --- | --- |
-| REQ-041 | MUST | PASS | `src/mygit/http_client.py:L90` | `tests/unit/test_ola0_hardening.unit.py:L39` | Pre-DNS SSRF + IPv4-mapped IPv6 + SNI |
-| REQ-042 | MUST | PASS | `src/mygit/worktree_ops.py:L90` | `tests/unit/test_ola0_hardening.unit.py:L66` | O_NOFOLLOW + content secret scan |
-| REQ-043 | MUST | PASS | `src/mygit/git_runner.py:L109` | `tests/unit/test_ola0_hardening.unit.py:L129` | Neutralize malicious repo hooks/ssh |
-| REQ-044 | MUST | PASS | `src/mygit/__main__.py:L1` | `tests/unit/test_ola0_hardening.unit.py:L153` | __main__, debian/*, BATS+kcov |
-| REQ-045 | MUST | PASS | `.qa-11x.json:L1` | `tests/unit/test_ola0_hardening.unit.py:L177` | Enterprise promotion & Thin-Repo |
+| :--- | :---: | :---: | :--- | :--- | :--- |
+| REQ-050 | MUST | PASS | `src/mygit/http_client.py:L110` | `tests/unit/test_http_real_network_and_mutmut.unit.py:L55` | Pre-DNS SSRF, `allow_private_network`, metadata block, real TLS SNI, same-origin redirects |
+| REQ-051 | MUST | PASS | `src/mygit/worktree_ops.py:L102` | `tests/unit/test_ola0_hardening.unit.py:L90` | Pre-resolve symlink block + `O_NOFOLLOW` + atomic seed write |
+| REQ-052 | MUST | PASS | `src/mygit/git_runner.py:L109` | `tests/unit/test_v260_security_and_regressions.unit.py:L261` | Always `core.sshCommand` (TTY/non-TTY) + trust-tiered `core.hooksPath` |
+| REQ-053 | MUST | PASS | `Makefile:L40` | `tests/bats/scripts.bats:L45` | `debian/*`, `__main__.py`, `mutmut_gates.py`, BATS + `kcov >= 75%`, stdlib isolation |
+| REQ-054 | MUST | PASS | `.qa-11x.json:L1` | `tests/unit/test_http_real_network_and_mutmut.unit.py:L280` | QA-11X v3.27 Enterprise, CALM, boundaries, PR CI, 9-module mutmut (`MSI >= 80%`) |
+| REQ-055 | MUST | PASS | `src/mygit/safety_staged.py:L90` | `tests/unit/test_v260_security_and_regressions.unit.py:L88` | `-uall`, real index `cat-file` scanning, in-repo vs escaping symlink policy |
+| REQ-056 | MUST | PASS | `src/mygit/config.py:L365` | `tests/unit/test_v260_security_and_regressions.unit.py:L403` | Fail-closed config, `doctor`/`init` fallback, subdir/worktree support, `XDG_CACHE_HOME` |
+| REQ-057 | MUST | PASS | `src/mygit/ai_views.py:L114` | `tests/unit/test_v260_security_and_regressions.unit.py:L226` | Deleted-file `+++ /dev/null` hunks, strict refs, strict 4KB context, mode-preserving `agent-init` |
+| REQ-058 | MUST | PASS | `src/mygit/release_notes.py:L15` | `tests/unit/test_v260_security_and_regressions.unit.py:L307` | `Security`/`Documentation` release notes, `O_NOFOLLOW` notes file, safe `GIT_EDITOR` |
+| REQ-059 | MUST | PASS | `src/mygit/providers/forgejo.py:L140` | `tests/unit/test_v260_security_and_regressions.unit.py:L555` | GitHub/Forgejo org listing, `Link`/`X-Total-Count` pagination, Bitbucket `project_key` |
+| REQ-060 | MUST | PASS | `src/mygit/notifications.py:L35` | `tests/unit/test_v260_security_and_regressions.unit.py:L356` | `text/plain` ntfy + auth, `upgrade` pre-check, 1h negative cache, idempotent timer |

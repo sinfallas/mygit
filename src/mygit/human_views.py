@@ -62,6 +62,9 @@ def format_diff_summary_human(data: dict[str, Any]) -> list[str]:
 
 
 def _format_status_repo_line(row: dict[str, Any]) -> str:
+    err = str(row.get("error", "")).strip()
+    if err:
+        return f"  {row['repo']} [error] {redact_secrets(_one_line(err))}"
     state = _format_counts_badge(row["counts"]) if row["dirty"] else "clean"
     sync = _format_sync_badge(int(row["ahead"]), int(row["behind"]))
     return f"  {row['repo']} [{row['branch']}] {state}{sync}"
@@ -157,9 +160,20 @@ def format_batch_human(cmd: str, data: dict[str, Any]) -> list[str]:
     return lines
 
 
+def format_single_up_human(cmd: str, data: dict[str, Any], code: ExitCode) -> list[str]:
+    """Render concise human summary for single-repo up/sup/refresh/unlock commands."""
+    lines = [f"{cmd}: {code.name}"]
+    if code != ExitCode.OK:
+        detail = _summarize_batch_error(data)
+        if detail and detail != str(data.get("status", "")):
+            lines.append(f"  {redact_secrets(detail)}")
+    return lines
+
+
 __all__ = [
     "format_batch_human",
     "format_context_human",
     "format_diff_summary_human",
+    "format_single_up_human",
     "format_status_all_human",
 ]

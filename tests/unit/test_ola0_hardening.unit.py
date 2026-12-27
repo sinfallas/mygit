@@ -1,4 +1,4 @@
-"""Ola 0 hardening & enterprise parity tests for mygit (REQ-041..REQ-045)."""
+"""Ola 0 hardening & enterprise parity tests for mygit (REQ-050..REQ-054)."""
 
 from __future__ import annotations
 
@@ -91,7 +91,7 @@ def test_req_041_http_client_allows_explicit_localhost_when_insecure_http_enable
 def test_req_042_worktree_seed_blocks_hidden_secrets_and_symlinks(
     tmp_path: Path,
 ) -> None:
-    """REQ-042 / SEG-20: seed_worktree_files scans file content (incl. npm_ & PEM) and rejects symlinks."""
+    """REQ-051 / SEG-20: seed_worktree_files scans file content (incl. npm_ & PEM) and rejects symlinks."""
     src = tmp_path / "src_repo"
     dst = tmp_path / "dst_wt"
     src.mkdir()

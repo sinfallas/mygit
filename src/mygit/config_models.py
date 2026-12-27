@@ -60,9 +60,11 @@ class ProviderConfig:
     ssh_port: int = 22
     verify_tls: bool = True
     allow_insecure_http: bool = False
+    allow_private_network: bool = False
     ssh_user: str = "git"
     local_path: Path | None = None
     auth_username: str = ""
+    project_key: str = ""
 
 
 @dataclass(frozen=True)
@@ -76,6 +78,9 @@ class NotificationsConfig:
     on_failure_only: bool = False
     timeout_sec: int = 10
     allow_insecure_http: bool = False
+    allow_private_network: bool = False
+    verify_tls: bool = True
+    token_env: str = ""
 
 
 @dataclass(frozen=True)

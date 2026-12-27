@@ -10,7 +10,7 @@ License: GPL-2
 Files: lefthook.yml .trivy.yaml instalar-hooks.sh
  scripts/actualizar-grafos-graphify.sh scripts/auditar-infra.sh
  scripts/generar-sbom-cyclonedx.sh scripts/limpieza.sh
- scripts/verificar-secretos.sh .agents/scripts/*
+ scripts/verificar-secretos.sh
 Copyright: 2026 Jesus Palencia <sinfallas@gmail.com>
 License: MIT
 

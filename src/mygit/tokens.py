@@ -8,7 +8,7 @@ import subprocess  # nosec B404
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from mygit.errors import AuthNetworkError, ConfigError
+from mygit.errors import AuthNetworkError, ConfigError, redact_secrets
 from mygit.fs_safety import read_regular_nofollow, strip_sensitive_env
 
 if TYPE_CHECKING:
@@ -66,8 +66,10 @@ def _run_token_cmd(cmd: tuple[str, ...]) -> str:
         )
     completed = _exec_token_subprocess(executable, cmd)
     if completed.returncode != 0:
+        detail = redact_secrets(completed.stderr.strip()[:160])
+        suffix = f": {detail}" if detail else ""
         raise AuthNetworkError(
-            f"token_cmd exited with status {completed.returncode}.",
+            f"token_cmd exited with status {completed.returncode}{suffix}.",
             hint="Verify your password manager or keyring session is unlocked.",
         )
     lines = completed.stdout.strip().splitlines()

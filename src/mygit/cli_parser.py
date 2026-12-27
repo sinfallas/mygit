@@ -89,9 +89,12 @@ def _register_daily_commands(subparsers: Any, common: argparse.ArgumentParser) -
     for cmd in ("refresh", "refresh-all"):
         p = subparsers.add_parser(cmd, parents=[common], help=f"Fetch & rebase ({cmd})")
         p.add_argument("--dry-run", action="store_true", help="Plan without mutating")
-        p.add_argument("--quiet-ok", action="store_true", help="Minimal summary on OK")
         if cmd == "refresh-all":
             p.add_argument("--workers", type=int, default=None, help="Parallel workers")
+        ref_ai = p.add_argument_group("AI / Automation options")
+        ref_ai.add_argument(
+            "--quiet-ok", action="store_true", help="Minimal summary on OK"
+        )
     for cmd in ("unlock", "unlock-all"):
         p = subparsers.add_parser(
             cmd, parents=[common], help=f"Remove stale .git/*.lock files ({cmd})"
@@ -177,7 +180,8 @@ def _register_remote_and_mirror_commands(
     p_push.add_argument("--tags", action="store_true")
     p_push.add_argument("--dry-run", action="store_true")
     p_push.add_argument("--retry-failed", action="store_true")
-    p_push.add_argument("--quiet-ok", action="store_true")
+    push_ai = p_push.add_argument_group("AI / Automation options")
+    push_ai.add_argument("--quiet-ok", action="store_true")
 
     p_rem = subparsers.add_parser("remotes", parents=[common], help="Remote management")
     rem_sub = p_rem.add_subparsers(dest="remotes_action")
@@ -203,7 +207,8 @@ def _register_remote_and_mirror_commands(
     p_msync.add_argument("--allow-protected", action="store_true")
     p_msync.add_argument("--workers", type=int, default=None)
     p_msync.add_argument("--cache-dir", type=Path, default=None)
-    p_msync.add_argument("--quiet-ok", action="store_true")
+    msync_ai = p_msync.add_argument_group("AI / Automation options")
+    msync_ai.add_argument("--quiet-ok", action="store_true")
 
 
 def _register_meta_and_ai_commands(
@@ -249,15 +254,17 @@ def _register_meta_and_ai_commands(
     )
     p_log.add_argument("-n", "--limit", type=int, default=10)
     p_log.add_argument("--since", default=None, help="Base ref (since..HEAD)")
-    p_log.add_argument("--max-bytes", type=int, default=2048)
+    log_ai = p_log.add_argument_group("AI / Automation options")
+    log_ai.add_argument("--max-bytes", type=int, default=2048)
     p_sall = subparsers.add_parser(
         "status-all",
         parents=[common],
         help="Read-only compact status across subdirectories",
     )
     p_sall.add_argument("--only-dirty", action="store_true")
-    p_sall.add_argument("--max-bytes", type=int, default=4096)
     p_sall.add_argument("--workers", type=int, default=None)
+    sall_ai = p_sall.add_argument_group("AI / Automation options")
+    sall_ai.add_argument("--max-bytes", type=int, default=4096)
     p_upg = subparsers.add_parser(
         "upgrade",
         parents=[common],
@@ -287,13 +294,16 @@ def build_parser() -> _MyGitParser:
         epilog="Documentation: https://docs-11x.tecnoconsultores.net/mygit/",
     )
     parser.add_argument("--version", action="version", version=f"mygit {__version__}")
-    parser.add_argument(
+    root_ai = parser.add_argument_group("AI / Automation options")
+    root_ai.add_argument(
         "--json", action="store_true", default=False, help="Minified JSON"
     )
-    parser.add_argument(
+    root_ai.add_argument(
         "--pretty", action="store_true", default=False, help="Pretty JSON"
     )
-    parser.add_argument("--config", type=Path, default=None, help="Path to config.toml")
+    root_ai.add_argument(
+        "--config", type=Path, default=None, help="Path to config.toml"
+    )
     subparsers = parser.add_subparsers(dest="command")
     _register_daily_commands(subparsers, common)
     _register_worktree_commands(subparsers, common)

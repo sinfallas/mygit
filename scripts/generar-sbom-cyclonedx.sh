@@ -13,7 +13,7 @@ if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
   exit 0
 fi
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="${QA11X_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 if [ $# -gt 1 ]; then
   echo "ERROR: Demasiados argumentos (uso: ./scripts/generar-sbom-cyclonedx.sh [archivo_salida_relativo])." >&2
   exit 1
@@ -60,6 +60,7 @@ TRIVY_CACHE_HOST_DIR="${QA11X_TRIVY_CACHE_DIR:-${XDG_CACHE_HOME:-${HOME:-/tmp}/.
 if ! mkdir -p "${TRIVY_CACHE_HOST_DIR}" 2>/dev/null || [ ! -w "${TRIVY_CACHE_HOST_DIR}" ]; then
   TRIVY_CACHE_HOST_DIR="${TMPDIR:-/tmp}/.qa11x_trivy_cache_$(id -u 2>/dev/null || echo 0)"
   mkdir -p "${TRIVY_CACHE_HOST_DIR}"
+  chmod 0700 "${TRIVY_CACHE_HOST_DIR}" 2>/dev/null || true
 fi
 TRIVY_SKIP_DIRS="node_modules,.git,dist,target,graphify-out,vendor,.venv"
 TRIVY_CONFIG_ARGS=(--skip-dirs "${TRIVY_SKIP_DIRS}")
@@ -89,7 +90,7 @@ docker run --rm --restart=no --read-only \
   /workspace
 
 ABS_OUTPUT="${REPO_ROOT}/${OUTPUT_FILE}"
-PY_IMAGE_NAME="${QA_PYTHON_IMAGE:-sinfallas/base-python-uv:3.15@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653}"
+PY_IMAGE_NAME="${QA_PYTHON_IMAGE:-sinfallas/base-python-uv:3.15@sha256:f6a7cb6b8944065617848b8fe875580e75e0296c318fff4a0465b89f1390610c}"
 if [ -f "${ABS_OUTPUT}" ]; then
   DOCKER_ENV_ARGS=()
   if [ -n "${QA11X_ATTESTATION_KEY:-}" ]; then

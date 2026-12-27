@@ -13,6 +13,7 @@ _SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),
     re.compile(r"glpat-[A-Za-z0-9_-]{16,}"),
     re.compile(r"pypi-[A-Za-z0-9_-]{16,}"),
+    re.compile(r"npm_[A-Za-z0-9_]{20,}"),
     re.compile(r"AKIA[0-9A-Z]{16}"),
     re.compile(r"xox[baprs]-[A-Za-z0-9-]{10,}"),
     re.compile(r"AIza[0-9A-Za-z_-]{30,}"),
@@ -116,15 +117,27 @@ def redact_secrets(text: str, extra_secrets: Sequence[str] = ()) -> str:
 def _redact_mapping(
     mapping: dict[Any, Any], extra_secrets: Sequence[str]
 ) -> dict[Any, Any]:
-    return {k: redact_value(v, extra_secrets) for k, v in mapping.items()}
+    return {
+        (redact_secrets(k, extra_secrets) if isinstance(k, str) else k): redact_value(
+            v, extra_secrets
+        )
+        for k, v in mapping.items()
+    }
+
+
+def _redact_sequence(
+    value: list[Any] | tuple[Any, ...], extra_secrets: Sequence[str]
+) -> list[Any] | tuple[Any, ...]:
+    items = [redact_value(item, extra_secrets) for item in value]
+    return tuple(items) if isinstance(value, tuple) else items
 
 
 def redact_value(value: Any, extra_secrets: Sequence[str] = ()) -> Any:
-    """Recursively redact secrets inside strings, lists, and dicts."""
+    """Recursively redact secrets inside strings, lists, tuples, and dicts."""
     if isinstance(value, str):
         return redact_secrets(value, extra_secrets)
     if isinstance(value, dict):
         return _redact_mapping(value, extra_secrets)
-    if isinstance(value, list):
-        return [redact_value(item, extra_secrets) for item in value]
+    if isinstance(value, (list, tuple)):
+        return _redact_sequence(value, extra_secrets)
     return value

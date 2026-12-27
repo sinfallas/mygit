@@ -7,6 +7,7 @@ Build-Depends:
  dh-python,
  pybuild-plugin-pyproject,
  python3-all,
+ python3-pytest,
  python3-setuptools,
 Standards-Version: 4.7.0
 Rules-Requires-Root: no
@@ -27,6 +28,7 @@ Recommends:
  gnupg,
 Description: CLI for daily Git workflows, multi-remote push, and mirroring
  Pure Python 3.11+ standard-library command-line tool that automates daily Git
- workflows, multi-remote pushes, direction-agnostic GitHub/GitLab repository
- mirroring (cloud and self-hosted), parallel worktrees, and token-efficient
- JSON snapshots for AI coding agents.
+ workflows, multi-remote pushes, direction-agnostic multi-forge repository
+ mirroring (GitHub, GitLab, Forgejo/Codeberg, Bitbucket, local bare),
+ SemVer releases, parallel worktrees, and token-efficient JSON snapshots
+ for AI coding agents.

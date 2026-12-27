@@ -1,3 +1,28 @@
+mygit (2.6.0-1) unstable; urgency=medium
+
+  * Harden pre-commit secret scanning (-uall untracked recursion, real staged
+    index blob scanning via git cat-file, safe in-repo symlink handling),
+    worktree_ops (O_NOFOLLOW before resolve + atomic writes), and git_runner
+    (always inject core.sshCommand even in TTY; trust-tiered core.hooksPath).
+  * Add explicit allow_private_network opt-in for self-hosted RFC1918 forges
+    and notifications (cloud metadata always blocked), same-origin HTTP
+    redirects (<= 3 hops), readable text/plain ntfy notifications with optional
+    Bearer token_env and verify_tls, and fail-closed unknown config key rejection.
+  * Fix CLI/provider defects: preserve timer ExitCode, doctor/init fallback on
+    broken/0644 config, deleted-file +++ /dev/null hunks in diff-summary,
+    subdirectory repo resolution, linked-worktree git-dir unlock/context,
+    GitHub/Forgejo org listing & Link/X-Total-Count pagination, Bitbucket
+    project_key & unified slug normalization, release notes Security/Docs
+    sections and strict ref errors, 1h update-notice negative cache, and
+    idempotent timer remove.
+  * Upgrade QA-11X Enterprise governance to v3.27.0, expand blocking mutmut
+    mutation gate to 8 core security/reliability modules (MSI >= 80%), enforce
+    kcov >= 75% and shfmt/shellcheck across all shell scripts, and declare
+    POSIX (Linux/macOS) packaging metadata with Ubuntu 24.04 setuptools>=68
+    compatibility.
+
+ -- Jesus Palencia <sinfallas@gmail.com>  Sun, 27 Dec 2026 01:30:00 +0000
+
 mygit (2.5.2-1) unstable; urgency=medium
 
   * Eliminate SSRF/DNS-rebinding TOCTOU in http_client.py with pre-DNS

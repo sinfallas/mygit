@@ -17,8 +17,9 @@ from mygit.daily_refresh import (
 from mygit.errors import ConfigError, ExitCode
 from mygit.git_runner import (
     GitRunOptions,
-    is_git_repo,
     list_remotes,
+    require_git_repo_root,
+    resolve_git_dir,
     run_git,
     run_git_checked,
 )
@@ -42,13 +43,47 @@ class UpOptions:
     timeout_sec: int = 300
 
 
-def _has_changes(repo: Path, *, staged_only: bool = False) -> bool:
+@dataclass(frozen=True)
+class WorktreeCreateOptions:
+    """Options for creating a linked Git worktree (REQ-018)."""
+
+    base: str | None = None
+    path: str = "auto"
+    timeout_sec: int = 300
+
+
+@dataclass(frozen=True)
+class ResetOptions:
+    """Options for resetting HEAD~1 safely (REQ-005, REQ-015)."""
+
+    hard: bool
+    yes: bool = False
+    interactive: bool | None = None
+    timeout_sec: int = 300
+
+
+@dataclass(frozen=True)
+class _CleanOpts:
+    dry_run: bool = False
+    timeout_sec: int = 300
+
+
+def _validate_ref_arg(value: str, label: str) -> str:
+    cleaned = value.strip()
+    if not cleaned or cleaned.startswith("-"):
+        raise ConfigError(f"Invalid {label}: {value!r}")
+    return cleaned
+
+
+def _has_changes(
+    repo: Path, *, staged_only: bool = False, timeout_sec: int = 300
+) -> bool:
     args = (
         ["diff", "--cached", "--name-only"]
         if staged_only
         else ["status", "--porcelain"]
     )
-    res = run_git_checked(args, GitRunOptions(cwd=repo))
+    res = run_git_checked(args, GitRunOptions(cwd=repo, timeout_sec=timeout_sec))
     return bool(res.stdout.strip())
 
 
@@ -68,7 +103,9 @@ def _planned_up(repo: Path, options: UpOptions) -> dict[str, Any]:
 
 
 def _commit_and_push_up(repo: Path, options: UpOptions) -> dict[str, Any]:
-    run_opts = GitRunOptions(cwd=repo, timeout_sec=options.timeout_sec)
+    run_opts = GitRunOptions(
+        cwd=repo, timeout_sec=options.timeout_sec, allow_repo_hooks=True
+    )
     if not options.staged:
         run_git_checked(["add", "-A"], run_opts)
     commit_cmd = ["commit", "-S"] if options.sign else ["commit"]
@@ -96,38 +133,53 @@ def run_up_single(
     repo: Path, safety: SafetyConfig, options: UpOptions
 ) -> dict[str, Any]:
     """Validate, optionally commit, and push changes in one repository (REQ-004)."""
-    if not is_git_repo(repo):
-        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
-    if not _has_changes(repo, staged_only=options.staged):
+    root = require_git_repo_root(repo, timeout_sec=options.timeout_sec)
+    if not _has_changes(
+        root, staged_only=options.staged, timeout_sec=options.timeout_sec
+    ):
         return {
-            "repo": str(repo.resolve()),
+            "repo": str(root),
             "status": "skipped_clean",
             "exit_code": int(ExitCode.OK),
         }
     enforce_pre_commit_safety(
-        repo, safety, allow_risky=options.allow_risky, staged_only=options.staged
+        root, safety, allow_risky=options.allow_risky, staged_only=options.staged
     )
     if options.dry_run:
-        return _planned_up(repo, options)
-    return _commit_and_push_up(repo, options)
+        return _planned_up(root, options)
+    return _commit_and_push_up(root, options)
 
 
 def _list_git_lock_files(git_dir: Path) -> list[Path]:
     return sorted(p for p in git_dir.rglob("*.lock") if p.is_file())
 
 
-def run_unlock_single(repo: Path, *, dry_run: bool = False) -> dict[str, Any]:
-    """Remove *.lock files strictly inside .git/ without touching worktree files (REQ-005)."""
-    if not is_git_repo(repo):
-        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
-    locks = _list_git_lock_files(repo / ".git")
+def _format_lock_label(lock_path: Path, root: Path, git_dir: Path) -> str:
+    if lock_path.is_relative_to(root):
+        return str(lock_path.relative_to(root))
+    return str(lock_path.relative_to(git_dir))
+
+
+def _require_git_dir(root: Path, repo: Path, timeout_sec: int) -> Path:
+    git_dir = resolve_git_dir(root, timeout_sec=timeout_sec)
+    if git_dir is None or not git_dir.is_dir():
+        raise ConfigError(f"Could not resolve .git directory for repository: {repo}")
+    return git_dir
+
+
+def run_unlock_single(
+    repo: Path, *, dry_run: bool = False, timeout_sec: int = 300
+) -> dict[str, Any]:
+    """Remove *.lock files strictly inside the real git dir (REQ-005)."""
+    root = require_git_repo_root(repo, timeout_sec=timeout_sec)
+    git_dir = _require_git_dir(root, repo, timeout_sec)
     removed: list[str] = []
-    for lock_path in locks:
+    for lock_path in _list_git_lock_files(git_dir):
         if not dry_run:
             lock_path.unlink(missing_ok=True)
-        removed.append(str(lock_path.relative_to(repo)))
+        removed.append(_format_lock_label(lock_path, root, git_dir))
     return {
-        "repo": str(repo.resolve()),
+        "repo": str(root),
         "status": "would_unlock" if dry_run else "ok",
         "locks": removed,
         "exit_code": int(ExitCode.OK),
@@ -167,28 +219,35 @@ def _parse_worktree_block(block: str, index: int) -> dict[str, Any]:
     return item
 
 
-def wt_list(repo: Path) -> list[dict[str, Any]]:
+def wt_list(repo: Path, *, timeout_sec: int = 300) -> list[dict[str, Any]]:
     """List linked worktrees with enriched dirty/ahead/behind metadata (REQ-005, REQ-029)."""
-    if not is_git_repo(repo):
-        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
-    res = run_git_checked(["worktree", "list", "--porcelain"], GitRunOptions(cwd=repo))
+    root = require_git_repo_root(repo, timeout_sec=timeout_sec)
+    res = run_git_checked(
+        ["worktree", "list", "--porcelain"],
+        GitRunOptions(cwd=root, timeout_sec=timeout_sec),
+    )
     blocks = [b for b in res.stdout.strip().split("\n\n") if b.strip()]
     return [
-        enrich_worktree_entry(_parse_worktree_block(block, idx))
+        enrich_worktree_entry(
+            _parse_worktree_block(block, idx), timeout_sec=timeout_sec
+        )
         for idx, block in enumerate(blocks)
     ]
 
 
-def wt_add(repo: Path, target_path: Path, branch: str) -> dict[str, Any]:
+def wt_add(
+    repo: Path, target_path: Path, branch: str, *, timeout_sec: int = 300
+) -> dict[str, Any]:
     """Legacy-compatible wt-add <path> <branch> helper (REQ-005)."""
-    if not is_git_repo(repo):
-        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
+    root = require_git_repo_root(repo, timeout_sec=timeout_sec)
+    safe_branch = _validate_ref_arg(branch, "branch")
     run_git_checked(
-        ["worktree", "add", str(target_path), branch], GitRunOptions(cwd=repo)
+        ["worktree", "add", "--", str(target_path), safe_branch],
+        GitRunOptions(cwd=root, timeout_sec=timeout_sec),
     )
     return {
         "path": str(target_path.resolve()),
-        "branch": branch,
+        "branch": safe_branch,
         "status": "created",
     }
 
@@ -197,56 +256,72 @@ def _safe_branch_slug(branch: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "-", branch).strip("-") or "worktree"
 
 
-def _branch_exists(repo: Path, branch: str) -> bool:
+def _branch_exists(repo: Path, branch: str, *, timeout_sec: int = 300) -> bool:
     res = run_git(
-        ["show-ref", "--verify", f"refs/heads/{branch}"], GitRunOptions(cwd=repo)
+        ["show-ref", "--verify", "--", f"refs/heads/{branch}"],
+        GitRunOptions(cwd=repo, timeout_sec=timeout_sec),
     )
     return res.returncode == 0
+
+
+def _build_wt_create_cmd(
+    branch: str, target: Path, base: str | None, *, exists: bool
+) -> list[str]:
+    if exists:
+        return ["worktree", "add", "--", str(target), branch]
+    cmd = ["worktree", "add", "-b", branch, "--", str(target)]
+    if base:
+        cmd.append(_validate_ref_arg(base, "base"))
+    return cmd
+
+
+def create_worktree(
+    repo: Path, branch: str, options: WorktreeCreateOptions | None = None
+) -> dict[str, Any]:
+    """Create a worktree (creating the branch if missing) and return its path (REQ-018)."""
+    opts = options or WorktreeCreateOptions()
+    safe_branch = _validate_ref_arg(branch, "branch")
+    root = require_git_repo_root(repo, timeout_sec=opts.timeout_sec)
+    target = (
+        root.parent / f"{root.name}-{_safe_branch_slug(safe_branch)}"
+        if opts.path == "auto"
+        else Path(opts.path).expanduser()
+    )
+    exists = _branch_exists(root, safe_branch, timeout_sec=opts.timeout_sec)
+    cmd = _build_wt_create_cmd(safe_branch, target, opts.base, exists=exists)
+    run_git_checked(cmd, GitRunOptions(cwd=root, timeout_sec=opts.timeout_sec))
+    return {
+        "path": str(target.resolve()),
+        "branch": safe_branch,
+        "created_branch": not exists,
+        "status": "created",
+    }
 
 
 def wt_create(
     repo: Path, branch: str, *, base: str | None = None, path: str = "auto"
 ) -> dict[str, Any]:
     """Create a worktree (creating the branch if missing) and return its path (REQ-018)."""
-    if not is_git_repo(repo):
-        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
-    resolved_repo = repo.resolve()
-    target = (
-        resolved_repo.parent / f"{resolved_repo.name}-{_safe_branch_slug(branch)}"
-        if path == "auto"
-        else Path(path).expanduser()
-    )
-    exists = _branch_exists(resolved_repo, branch)
-    cmd = ["worktree", "add"]
-    if not exists:
-        cmd.extend(["-b", branch, str(target)])
-        if base:
-            cmd.append(base)
-    else:
-        cmd.extend([str(target), branch])
-    run_git_checked(cmd, GitRunOptions(cwd=resolved_repo))
-    return {
-        "path": str(target.resolve()),
-        "branch": branch,
-        "created_branch": not exists,
-        "status": "created",
-    }
+    return create_worktree(repo, branch, WorktreeCreateOptions(base=base, path=path))
 
 
-def wt_rm(repo: Path, target_path: Path, *, force: bool = False) -> dict[str, Any]:
+def wt_rm(
+    repo: Path, target_path: Path, *, force: bool = False, timeout_sec: int = 300
+) -> dict[str, Any]:
     """Remove a worktree safely (REQ-005)."""
-    if not is_git_repo(repo):
-        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
+    root = require_git_repo_root(repo, timeout_sec=timeout_sec)
     cmd = ["worktree", "remove"]
     if force:
         cmd.append("--force")
-    cmd.append(str(target_path))
-    run_git_checked(cmd, GitRunOptions(cwd=repo))
+    cmd.extend(["--", str(target_path)])
+    run_git_checked(cmd, GitRunOptions(cwd=root, timeout_sec=timeout_sec))
     return {"path": str(target_path), "status": "removed"}
 
 
-def _merged_branches(repo: Path) -> set[str]:
-    res = run_git_checked(["branch", "--merged"], GitRunOptions(cwd=repo))
+def _merged_branches(repo: Path, *, timeout_sec: int = 300) -> set[str]:
+    res = run_git_checked(
+        ["branch", "--merged"], GitRunOptions(cwd=repo, timeout_sec=timeout_sec)
+    )
     names: set[str] = set()
     for line in res.stdout.splitlines():
         cleaned = line.lstrip("*+ ").strip()
@@ -256,18 +331,21 @@ def _merged_branches(repo: Path) -> set[str]:
 
 
 def _clean_merged_worktree(
-    repo: Path, wt_path: Path, branch: str, *, dry_run: bool
+    repo: Path, wt_path: Path, branch: str, opts: _CleanOpts
 ) -> dict[str, Any]:
-    if _has_changes(wt_path):
+    if _has_changes(wt_path, timeout_sec=opts.timeout_sec):
         return {"path": str(wt_path), "branch": branch, "status": "DIRTY_SKIPPED"}
-    if not dry_run:
-        run_git_checked(["worktree", "remove", str(wt_path)], GitRunOptions(cwd=repo))
-    status = "WOULD_REMOVE" if dry_run else "REMOVED"
+    if not opts.dry_run:
+        run_git_checked(
+            ["worktree", "remove", "--", str(wt_path)],
+            GitRunOptions(cwd=repo, timeout_sec=opts.timeout_sec),
+        )
+    status = "WOULD_REMOVE" if opts.dry_run else "REMOVED"
     return {"path": str(wt_path), "branch": branch, "status": status}
 
 
 def _evaluate_worktree_for_clean(
-    repo: Path, item: dict[str, Any], merged_set: set[str], dry_run: bool
+    repo: Path, item: dict[str, Any], merged_set: set[str], opts: _CleanOpts
 ) -> dict[str, Any] | None:
     if item["is_main"] or not item["path"]:
         return None
@@ -277,74 +355,104 @@ def _evaluate_worktree_for_clean(
     branch = str(item["branch"])
     if branch not in merged_set:
         return None
-    return _clean_merged_worktree(repo, wt_path, branch, dry_run=dry_run)
+    return _clean_merged_worktree(repo, wt_path, branch, opts)
 
 
-def _collect_merged_clean_actions(repo: Path, *, dry_run: bool) -> list[dict[str, Any]]:
-    merged_set = _merged_branches(repo)
+def _collect_merged_clean_actions(repo: Path, opts: _CleanOpts) -> list[dict[str, Any]]:
+    merged_set = _merged_branches(repo, timeout_sec=opts.timeout_sec)
     actions: list[dict[str, Any]] = []
-    for item in wt_list(repo):
-        outcome = _evaluate_worktree_for_clean(repo, item, merged_set, dry_run)
+    for item in wt_list(repo, timeout_sec=opts.timeout_sec):
+        outcome = _evaluate_worktree_for_clean(repo, item, merged_set, opts)
         if outcome is not None:
             actions.append(outcome)
     return actions
 
 
 def wt_clean(
-    repo: Path, *, merged: bool = False, dry_run: bool = False
+    repo: Path,
+    *,
+    merged: bool = False,
+    dry_run: bool = False,
+    timeout_sec: int = 300,
 ) -> dict[str, Any]:
     """Prune orphaned or merged secondary worktrees while skipping dirty ones (REQ-018)."""
-    if not is_git_repo(repo):
-        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
+    root = require_git_repo_root(repo, timeout_sec=timeout_sec)
     prune_cmd = ["worktree", "prune", "--dry-run"] if dry_run else ["worktree", "prune"]
-    prune_res = run_git_checked(prune_cmd, GitRunOptions(cwd=repo))
-    actions = _collect_merged_clean_actions(repo, dry_run=dry_run) if merged else []
+    prune_res = run_git_checked(
+        prune_cmd, GitRunOptions(cwd=root, timeout_sec=timeout_sec)
+    )
+    opts = _CleanOpts(dry_run=dry_run, timeout_sec=timeout_sec)
+    actions = _collect_merged_clean_actions(root, opts) if merged else []
     return {
-        "repo": str(repo.resolve()),
+        "repo": str(root),
         "pruned_output": prune_res.stdout.splitlines(),
         "actions": actions,
         "exit_code": int(ExitCode.OK),
     }
 
 
+def reset_head(repo: Path, options: ResetOptions) -> dict[str, Any]:
+    """Reset HEAD~1 in soft or hard mode with confirmation guardrail (REQ-005, REQ-015)."""
+    root = require_git_repo_root(repo, timeout_sec=options.timeout_sec)
+    if options.hard:
+        ensure_confirmed(
+            "Confirm git reset --hard HEAD~1 (discards local changes)?",
+            yes=options.yes,
+            interactive=options.interactive,
+        )
+    mode = "--hard" if options.hard else "--soft"
+    run_git_checked(
+        ["reset", mode, "HEAD~1"],
+        GitRunOptions(cwd=root, timeout_sec=options.timeout_sec),
+    )
+    return {"repo": str(root), "mode": mode.lstrip("-"), "status": "ok"}
+
+
 def reset_revision(
     repo: Path, *, hard: bool, yes: bool = False, interactive: bool | None = None
 ) -> dict[str, Any]:
     """Reset HEAD~1 in soft or hard mode with confirmation guardrail (REQ-005, REQ-015)."""
-    if not is_git_repo(repo):
-        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
-    if hard:
-        ensure_confirmed(
-            "Confirm git reset --hard HEAD~1 (discards local changes)?",
-            yes=yes,
-            interactive=interactive,
-        )
-    mode = "--hard" if hard else "--soft"
-    run_git_checked(["reset", mode, "HEAD~1"], GitRunOptions(cwd=repo))
-    return {"repo": str(repo.resolve()), "mode": mode.lstrip("-"), "status": "ok"}
+    return reset_head(repo, ResetOptions(hard=hard, yes=yes, interactive=interactive))
 
 
 def configure_identity(
-    name: str, email: str, *, local_repo: Path | None = None
+    name: str,
+    email: str,
+    *,
+    local_repo: Path | None = None,
+    timeout_sec: int = 300,
 ) -> dict[str, Any]:
     """Configure Git user.name and user.email globally or locally (REQ-005)."""
-    scope = ["--local"] if local_repo else ["--global"]
-    opts = GitRunOptions(cwd=local_repo)
-    run_git_checked(["config", *scope, "user.name", name], opts)
-    run_git_checked(["config", *scope, "user.email", email], opts)
-    return {"scope": "local" if local_repo else "global", "name": name, "email": email}
+    target = (
+        require_git_repo_root(local_repo, timeout_sec=timeout_sec)
+        if local_repo is not None
+        else None
+    )
+    scope = ["--local"] if target else ["--global"]
+    opts = GitRunOptions(cwd=target, timeout_sec=timeout_sec)
+    run_git_checked(["config", *scope, "--", "user.name", name], opts)
+    run_git_checked(["config", *scope, "--", "user.email", email], opts)
+    return {"scope": "local" if target else "global", "name": name, "email": email}
 
 
 def configure_signing(
-    signing_key: str, *, local_repo: Path | None = None
+    signing_key: str,
+    *,
+    local_repo: Path | None = None,
+    timeout_sec: int = 300,
 ) -> dict[str, Any]:
     """Enable commit.gpgsign and set user.signingkey (REQ-005)."""
-    scope = ["--local"] if local_repo else ["--global"]
-    opts = GitRunOptions(cwd=local_repo)
-    run_git_checked(["config", *scope, "commit.gpgsign", "true"], opts)
-    run_git_checked(["config", *scope, "user.signingkey", signing_key], opts)
+    target = (
+        require_git_repo_root(local_repo, timeout_sec=timeout_sec)
+        if local_repo is not None
+        else None
+    )
+    scope = ["--local"] if target else ["--global"]
+    opts = GitRunOptions(cwd=target, timeout_sec=timeout_sec)
+    run_git_checked(["config", *scope, "--", "commit.gpgsign", "true"], opts)
+    run_git_checked(["config", *scope, "--", "user.signingkey", signing_key], opts)
     return {
-        "scope": "local" if local_repo else "global",
+        "scope": "local" if target else "global",
         "gpgsign": True,
         "signing_key": signing_key,
     }

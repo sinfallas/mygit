@@ -138,16 +138,23 @@ def test_req_016_context_and_reporting_edge_cases(
     assert counts == {"staged": 2, "unstaged": 2, "untracked": 1}
 
     big_payload = {
+        "repo": "/workspace/sample-repo",
+        "branch": "main",
         "worktrees": [f"/very/long/path/{i}" for i in range(20)],
         "git_locks": [f".git/lock-{i}.lock" for i in range(20)],
         "remotes": {f"rem-{i}": f"git@host:ns/repo-{i}.git" for i in range(20)},
         "recent": [f"abc1234|2026-12-16|dev|commit {i}" for i in range(10)],
         "truncated": False,
     }
-    trimmed = _trim_to_budget(big_payload, limit=120)
-    assert trimmed["truncated"] is True
-    assert len(trimmed["worktrees"]) == 5
-    assert len(trimmed["recent"]) == 3
+    med_trimmed = _trim_to_budget(big_payload, limit=640)
+    assert med_trimmed["truncated"] is True
+    assert len(med_trimmed["worktrees"]) == 5
+    assert len(med_trimmed["recent"]) == 3
+    assert len(json.dumps(med_trimmed, separators=(",", ":")).encode("utf-8")) <= 640
+
+    tight_trimmed = _trim_to_budget(big_payload, limit=120)
+    assert tight_trimmed["truncated"] is True
+    assert len(json.dumps(tight_trimmed, separators=(",", ":")).encode("utf-8")) <= 120
 
     not_git = tmp_path / "plain"
     not_git.mkdir()

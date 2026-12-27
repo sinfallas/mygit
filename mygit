@@ -4,11 +4,11 @@ set -eu
 
 SCRIPT_PATH=$0
 if command -v readlink >/dev/null 2>&1; then
-    SCRIPT_PATH=$(readlink -f -- "$0" 2>/dev/null || printf '%s' "$0")
+  SCRIPT_PATH=$(readlink -f -- "$0" 2>/dev/null || printf '%s' "$0")
 fi
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$SCRIPT_PATH")" && pwd)
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$SCRIPT_PATH")" && pwd)
 
 if [ -d "$SCRIPT_DIR/src/mygit" ]; then
-    PYTHONPATH="$SCRIPT_DIR/src${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m mygit "$@"
+  PYTHONPATH="$SCRIPT_DIR/src${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m mygit "$@"
 fi
 exec python3 -m mygit "$@"

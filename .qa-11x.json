@@ -7,8 +7,6 @@
     "python",
     "bash-scripts"
   ],
-  "roadmapPolicy": "living",
-  "specsDir": "docs/specs/features",
   "governanceDocs": {
     "CHANGELOG.md": "enabled",
     "TESTING.md": "enabled",
@@ -16,7 +14,10 @@
     "ROADMAP.md": "enabled",
     ".agents/boundaries.json": "enabled",
     "architecture/calm.json": "enabled",
-    ".github/CODEOWNERS": "enabled"
+    ".github/CODEOWNERS": "enabled",
+    "docs/adr/0001-record-architecture-decisions.md": "enabled"
   },
-  "ruleZeroEphemeralDocker": true
+  "ruleZeroEphemeralDocker": true,
+  "specsDir": "docs/specs/features",
+  "roadmapPolicy": "living"
 }

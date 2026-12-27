@@ -129,8 +129,12 @@ def test_notifications_success_triggers_heartbeat_webhook_ntfy(
     ntfy_spec, ntfy_attempts = calls[2]
     assert ntfy_spec.method == "POST"
     assert ntfy_spec.url == cfg.ntfy_url
-    assert ntfy_spec.headers == {"Title": "mygit mirror sync", "Priority": "default"}
-    assert ntfy_spec.payload == expected_payload
+    assert ntfy_spec.headers["Title"] == "mygit mirror sync"
+    assert ntfy_spec.headers["Priority"] == "default"
+    assert ntfy_spec.headers["User-Agent"].startswith("mygit/")
+    assert isinstance(ntfy_spec.payload, str)
+    assert "mygit mirror sync OK" in ntfy_spec.payload
+    assert "synced=2" in ntfy_spec.payload
     assert ntfy_attempts == 1
 
 
@@ -157,7 +161,10 @@ def test_notifications_failure_triggers_failure_webhook_ntfy(
         "exit_code": 5,
         "summary": {"synced": 1, "failed": 1},
     }
-    assert calls[2][0].headers == {"Title": "mygit mirror sync", "Priority": "high"}
+    assert calls[2][0].headers["Title"] == "mygit mirror sync"
+    assert calls[2][0].headers["Priority"] == "high"
+    assert isinstance(calls[2][0].payload, str)
+    assert "mygit mirror sync FAILED" in calls[2][0].payload
 
 
 def test_notifications_on_failure_only_behavior(

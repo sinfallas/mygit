@@ -4,9 +4,38 @@ All notable changes to **mygit** are documented in this file (Keep a Changelog /
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-27
+
+### Security
+- **Pre-Commit, Staged Index & Symlink Hardening (`REQ-051`, `REQ-055`):**
+  - Added `-uall` to `git status --porcelain=v1 -z` in `safety.py` so secrets inside nested untracked directories are always discovered.
+  - Extracted `src/mygit/safety_staged.py` to scan actual Git index blobs via `git ls-files -s` + `git cat-file` under `--staged` (preventing clean working-tree copies from masking staged secrets or oversized blobs).
+  - Differentiated symlink policies: `safety.py` allows safe in-repo relative symlinks (still validating secret globs and target content/size) while blocking escaping symlinks (`symlink_escape`) and sensitive targets; `worktree_ops.py` rejects ALL symlinks before `.resolve()` with `O_NOFOLLOW` reads and atomic temp-file writes.
+- **Trust-Tiered Git Runner & Expanded Secret Stripping (`REQ-052`):**
+  - Unconditionally inject `core.sshCommand` in both TTY and non-TTY modes; apply `core.hooksPath=/dev/null` on untrusted/read-only/mirror/clone operations while permitting local developer hooks (`allow_repo_hooks=True`) on local user mutations (`up`, `sup`, `push`, `release tag`).
+  - Expanded `strip_sensitive_env()` (`FORGEJO_TOKEN`, `GITEA_TOKEN`, `CODEBERG_TOKEN`, `BITBUCKET_TOKEN`, `BITBUCKET_APP_PASSWORD`, `NPM_TOKEN`, `AWS_SECRET_ACCESS_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`) and applied it to `doctor`, `release`, `timer`, `tokens`, and `git_runner`; updated `npm_` redaction/detection to 20+ chars and added dict-key & tuple redaction in `errors.py`.
+- **Self-Hosted Anti-SSRF Opt-In & Same-Origin Redirects (`REQ-050`, `REQ-060`):**
+  - Added explicit `allow_private_network = false` opt-in on `[providers.*]` and `[notifications]` permitting RFC1918/CGNAT/ULA/loopback while unconditionally blocking cloud metadata endpoints (`169.254.0.0/16`, `100.100.100.200/32`, `fd00:ec2::254/128`).
+  - Added bounded same-origin HTTP redirect handling (`<= 3` hops, DNS/SSRF re-validated per hop), guaranteed TCP socket closure on TLS `wrap_socket()` errors in `_PinnedHTTPSConnection.connect()`, and `text/plain` payload support in `http_client.py`.
+- **Fail-Closed Config Schema (`REQ-056`):**
+  - Reject unknown top-level and section keys (`validate_allowed_keys`), non-string values (`as_strict_str`), out-of-range `defaults.workers`, traversal in namespaces/`rename` targets, duplicate `mirrors.targets`, and broken `config.toml` symlinks (`exit 2`).
+
 ### Fixed
-- Constructed synthetic secret test fixtures dynamically in `tests/unit/test_phase2_reliability.unit.py` so `./scripts/verificar-secretos.sh` passes cleanly on full-repository CI checkouts.
-- Passed `--no-cov` to `make qa-integration` so the single integration test does not fail `pyproject.toml`'s global `--cov-fail-under=95` gate (already enforced by `make qa-unit`) under isolated `COVERAGE_FILE=/tmp/.coverage`.
+- **CLI, Diagnostics & Views (`REQ-056`, `REQ-057`, `REQ-060`):**
+  - Preserved `ExitCode` (`5`) on CLI `timer install` / `timer remove`, made `timer remove` idempotent (`exit 0`, `status="absent"`) when no unit files exist, and required an absolute `ExecStart` binary path in `timer.py`.
+  - Enabled `mygit doctor` and `mygit init --force` to diagnose/repair malformed or `0644` `config.toml` instead of aborting during pre-load.
+  - Fixed deleted-file (`+++ /dev/null`) hunk attribution in `diff-summary` (`-c core.quotePath=false` + `O_NOFOLLOW` untracked reads) and failed closed with `ConfigError` (`exit 2`) on nonexistent `--base`/`--since`/`--from`/`--to` refs or leading `-`.
+  - Resolved enclosing repositories from subdirectories on single-repo commands (`require_git_repo_root`), resolved real `--git-dir` in linked worktrees (`unlock`, `context`), and strictly bounded `context` JSON to `<= 4096 B`.
+  - Propagated `defaults.git_timeout_sec` across all Git commands, checked `ensure_writable` in `mygit upgrade` before outbound PyPI requests, added 1h negative caching and `config.safety.read_only` awareness to `update_notice.py`, preserved file mode via `O_NOFOLLOW` in `agent-init --write`, respected `XDG_CACHE_HOME` and unattempted failed remotes in `remotes.py` (with `origin` preferred for `-u`), avoided `chmod 0700` on pre-existing parent directories (`ensure_private_dir`), fixed `NO_COLOR=""` handling, added Bitbucket SSH success detection in `doctor`, and surfaced errors in `status-all` and single-repo `up` human output.
+- **Providers & Release Notes (`REQ-058`, `REQ-059`):**
+  - Added `/orgs/{org}/repos` discovery in `GitHubProvider` and `ForgejoProvider` when `namespace` differs from authenticated login, RFC 5988 `Link` & `X-Total-Count` pagination in `ForgejoProvider`, optional `project_key` and `.strip("-.")` slug parity in `BitbucketProvider`, `--no-private` on `workspace clone`, and symlink/flag-prefix guards in `LocalBareProvider`.
+  - Added `Security` (`security:`) and `Documentation` (`docs:`) sections plus `build`/`ci`/`test`/`style`/`revert` mapping in `release notes`, `O_NOFOLLOW` on `release tag --notes-file`, and human-readable `text/plain` `ntfy` payloads with optional `verify_tls` and redacted Bearer `token_env`.
+  - Constructed synthetic secret test fixtures dynamically in `tests/unit/test_phase2_reliability.unit.py` and passed `--no-cov` to `make qa-integration`.
+
+### Changed
+- **Packaging, POSIX Scope & QA-11X v3.27 Enterprise (`REQ-053`, `REQ-054`):**
+  - Declared official POSIX platform support (`Linux & macOS`; Windows via WSL2) in `pyproject.toml` and `README.md`, added `python3-pytest` to `debian/control`, and aligned `pyproject.toml` to `requires = ["setuptools>=68.0"]` + `license = { text = "GPL-2.0-only" }` for Ubuntu 24.04 PPA compatibility (migration plan documented in `docs/adr/0001-record-architecture-decisions.md`).
+  - Upgraded QA-11X governance to `v3.27.0`, expanded blocking `mutmut` mutation testing (`MSI >= 80%`) to 9 core modules, refactored/linted/tested `mutmut_gates.py`, enforced `shellcheck -x`, `shfmt -i 2 -ci -d`, and `kcov >= 75%` in `make qa-bats`, reinforced `.github/workflows/qa-11x-pr.yml` (Trivy + CALM + deduplicated secrets), fixed `SC1007` in `./mygit`, hardened `instalar-hooks.sh` and `scripts/publish-pypi.sh`, renumbered `v252-enterprise-and-ola0-hardening.spec.md` to `REQ-050..REQ-060`, and expanded internal Python layer rules in `.agents/boundaries.json`.
 
 ## [2.5.2] - 2026-12-22
 
@@ -45,10 +74,6 @@ All notable changes to **mygit** are documented in this file (Keep a Changelog /
   - Added hardened non-root Docker build & loopback preview in `docker-compose.docs.yml` (digest-pinned `zensical/zensical`, `network_mode: none` offline build, `127.0.0.1:8000` preview) and `Makefile` targets (`docs-llms`, `docs-build`, `docs-serve`, `docs-check`, `docs-deploy`, `docs-clean`) with zero GitHub Actions workflows.
   - Added Cloudflare Pages artifacts (`wrangler.toml` targeting project `mygit`, OWASP security headers & UTF-8 `llms*.txt` headers in `website/docs/_headers`), lockfile-frozen non-root `website/deployer/Dockerfile`, and `scripts/deploy-cloudflare.sh` (`--dry-run`, `--preview`, `--production`, `--build-image`, `0600` `.env.cloudflare` permission enforcement).
   - Tuned Zensical docs for `100/100/100/100` PageSpeed Insights (Mobile & Desktop): disabled external webfont swaps (`font = false` + zero-CLS system font stack), added WCAG AA/AAA link contrast tokens (`website/docs/stylesheets/extra.css`), disabled empty code-line anchors (`anchor_linenums = false`), added static `website/overrides/partials/source.html` eliminating rate-limited `api.github.com` client fetches, and allowed Cloudflare Web Analytics beacon in `_headers` CSP.
-
-### Fixed
-- Surfaced per-repository failure summaries (`<cmd>: <CODE> (ok=<n>, failed=<n>, skipped=<n>)`), collapsed redacted error lines (including nested `push_failed` remote errors), and actionable `Hint:` lines in human output for batch commands (`refresh-all`, `unlock-all`, `up-all`, `sup-all`), while keeping `--quiet-ok` compact on `OK` and preserving full details on failure and JSON v1.0 compatibility (`REQ-004`).
-- Added an upstream and detached-`HEAD` pre-check in `run_refresh_single` before `git pull --rebase --autostash` so repositories without tracking abort cleanly without touching the working tree or triggering `autostash`, returning actionable hints (`git branch --set-upstream-to=...` when a remote-tracking branch exists or `origin/HEAD` guidance otherwise) and propagating `MyGitError.hint` inside batch `entries` (`REQ-004`).
 
 ### Changed
 - Expanded both English (`website/docs/guides/configuration.md`) and Spanish (`website/docs-es/guides/configuration.md`) configuration documentation with complete section-by-section tables (types, defaults, validation constraints, and behavior) for `[defaults]`, `[safety]`, `[worktree]`, `[release]`, `[notifications]`, `[providers.*]`, `[[mirrors]]`, and all environment variables, including minimal `0600` setup instructions for tuning `git_timeout_sec` on repositories with long `pre-push` hooks, and aligned CLI flags and timeout guidance across Quick Start, Mirroring, Releases & Worktrees, Command Reference, Exit Codes, and AI Agent Playbook.

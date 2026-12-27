@@ -9,10 +9,15 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from mygit.errors import MyGitError
 from mygit.fs_safety import TRUTHY_ENV as _TRUTHY_ENV
-from mygit.fs_safety import atomic_write_text
+from mygit.fs_safety import (
+    atomic_write_text,
+    ensure_private_dir,
+    read_regular_nofollow,
+)
 from mygit.upgrade import (
     InstallInfo,
     detect_install_method,
@@ -22,6 +27,7 @@ from mygit.upgrade import (
 from mygit.version import __version__
 
 UPDATE_CACHE_TTL_SEC = 86400
+NEGATIVE_CACHE_TTL_SEC = 3600
 _PASSIVE_TIMEOUT_SEC = 2
 
 
@@ -58,35 +64,44 @@ def _streams_are_tty() -> bool:
 
 
 def should_check_updates(
-    *, as_json: bool, command: str, is_tty: bool | None = None
+    *,
+    as_json: bool,
+    command: str,
+    is_tty: bool | None = None,
+    read_only: bool = False,
 ) -> bool:
     """Return True ONLY for interactive human TTY invocations without --json (REQ-041)."""
-    if as_json or command == "upgrade" or _is_env_disabled():
+    if any((as_json, read_only, command == "upgrade", _is_env_disabled())):
         return False
     return is_tty if is_tty is not None else _streams_are_tty()
 
 
-def _read_fresh_cache(cache_path: Path, now: float) -> str | None:
-    if not cache_path.is_file():
-        return None
-    try:
-        data = json.loads(cache_path.read_text(encoding="utf-8"))
-        checked_at = float(data.get("checked_at", 0.0))
-        latest = str(data.get("latest", "")).strip()
-    except (OSError, ValueError, TypeError, AttributeError):
-        return None
+def _parse_cache_payload(data: Any, now: float) -> tuple[bool, str | None]:
+    if not isinstance(data, dict):
+        return False, None
+    error_until = float(data.get("error_until", 0.0))
+    if error_until > now:
+        return True, None
+    checked_at = float(data.get("checked_at", 0.0))
+    latest = str(data.get("latest", "")).strip()
     if latest and (now - checked_at) < UPDATE_CACHE_TTL_SEC:
-        return latest
-    return None
+        return True, latest
+    return False, None
 
 
-def _write_cache(cache_path: Path, latest: str, now: float) -> None:
+def _read_fresh_cache(cache_path: Path, now: float) -> tuple[bool, str | None]:
     try:
-        cache_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        payload = json.dumps(
-            {"checked_at": now, "latest": latest}, separators=(",", ":")
-        )
-        atomic_write_text(cache_path, payload, mode=0o600)
+        raw, _ = read_regular_nofollow(cache_path)
+        return _parse_cache_payload(json.loads(raw), now)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False, None
+
+
+def _write_cache_payload(cache_path: Path, payload: dict[str, Any]) -> None:
+    try:
+        ensure_private_dir(cache_path.parent)
+        raw = json.dumps(payload, separators=(",", ":"))
+        atomic_write_text(cache_path, raw, mode=0o600)
     except OSError:
         return
 
@@ -94,14 +109,18 @@ def _write_cache(cache_path: Path, latest: str, now: float) -> None:
 def _resolve_latest_cached(
     cache_path: Path, now: float, fetcher: Callable[[], str]
 ) -> str | None:
-    cached = _read_fresh_cache(cache_path, now)
-    if cached is not None:
+    hit, cached = _read_fresh_cache(cache_path, now)
+    if hit:
         return cached
     try:
         latest = fetcher()
     except (MyGitError, OSError, ValueError):
+        _write_cache_payload(
+            cache_path,
+            {"checked_at": now, "error_until": now + NEGATIVE_CACHE_TTL_SEC},
+        )
         return None
-    _write_cache(cache_path, latest, now)
+    _write_cache_payload(cache_path, {"checked_at": now, "latest": latest})
     return latest
 
 
@@ -135,6 +154,7 @@ def maybe_get_update_notice(options: NoticeOptions | None = None) -> str | None:
 
 
 __all__ = [
+    "NEGATIVE_CACHE_TTL_SEC",
     "UPDATE_CACHE_TTL_SEC",
     "NoticeOptions",
     "default_update_cache_path",

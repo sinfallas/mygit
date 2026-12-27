@@ -1,10 +1,9 @@
 [project]
 name = "mygit-cli"
-version = "2.5.2"
-description = "Pure Python stdlib CLI for daily Git automation, multi-remote pushes, GitHub/GitLab mirroring, and token-efficient AI agent workflows"
+version = "2.6.0"
+description = "Pure Python stdlib CLI for daily Git automation, multi-remote pushes, multi-forge mirroring (GitHub, GitLab, Forgejo/Codeberg, Bitbucket, local bare), SemVer releases, and token-efficient AI agent workflows"
 readme = "README.md"
-license = "GPL-2.0-only"
-license-files = ["LICENSE", "COPYING", "AUTHORS"]
+license = { text = "GPL-2.0-only" }
 requires-python = ">=3.11"
 authors = [{ name = "Jesus Palencia", email = "sinfallas@gmail.com" }]
 keywords = [
@@ -13,6 +12,9 @@ keywords = [
     "mirror",
     "github",
     "gitlab",
+    "forgejo",
+    "bitbucket",
+    "semver",
     "worktree",
     "ai-agent",
     "automation",
@@ -21,7 +23,8 @@ classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
     "Intended Audience :: Developers",
-    "Operating System :: OS Independent",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -43,7 +46,7 @@ Changelog = "https://github.com/sinfallas/mygit/blob/master/CHANGELOG.md"
 mygit = "mygit.cli:main"
 
 [build-system]
-requires = ["setuptools>=77.0,<79.0"]
+requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
@@ -55,7 +58,7 @@ exclude_dirs = ["tests", ".venv", "venv"]
 
 [tool.pytest.ini_options]
 python_files = ["*.unit.py", "*.int.py", "test_*.py"]
-pythonpath = ["src", "tests"]
+pythonpath = ["src", "tests", "."]
 addopts = "--import-mode=importlib --strict-markers --cov=src/mygit --cov-branch --cov-fail-under=95 --cov-report=term-missing"
 markers = [
     "integration: Integration tests using local bare Git repositories and local HTTP stubs",
@@ -106,9 +109,19 @@ mypy_path = "src"
 source_paths = ["src/mygit/"]
 only_mutate = [
     "src/mygit/safety.py",
+    "src/mygit/safety_staged.py",
     "src/mygit/worktree_ops.py",
+    "src/mygit/http_client.py",
+    "src/mygit/git_runner.py",
+    "src/mygit/tokens.py",
+    "src/mygit/fs_safety.py",
+    "src/mygit/config_validation.py",
+    "src/mygit/errors.py",
 ]
-also_copy = ["debian", "architecture", ".agents", ".github", "scripts", ".qa-11x.json", "README.md", "Makefile", ".env.example", "CHANGELOG.md", "mygit"]
+also_copy = ["mutmut_gates.py", "debian", "architecture", "docs", ".agents", ".github", "scripts", ".qa-11x.json", "README.md", "SECURITY.md", "TESTING.md", "ROADMAP.md", "AGENTS.md", "Makefile", ".env.example", "CHANGELOG.md", "mygit"]
 mutate_only_covered_lines = true
-pytest_add_cli_args = ["-x", "--no-cov", "-p", "no:deepeval", "--import-mode=importlib", "-m", "not integration and not live"]
-pytest_add_cli_args_test_selection = ["tests/unit/"]
+pytest_add_cli_args = ["-x", "-o", "addopts=", "-p", "no:cacheprovider", "--import-mode=importlib"]
+pytest_add_cli_args_test_selection = [
+    "tests/unit/test_mutation_core_invariants.unit.py",
+    "tests/unit/test_http_real_network_and_mutmut.unit.py",
+]

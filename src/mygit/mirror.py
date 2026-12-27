@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import tempfile
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -14,7 +13,7 @@ from typing import Any
 from mygit.config import AppConfig, MirrorPipelineConfig
 from mygit.config_validation import safe_repo_child_path, validate_repo_slug
 from mygit.errors import ExitCode, GuardrailError, MyGitError
-from mygit.fs_safety import locked_cache_path, validate_workers
+from mygit.fs_safety import ensure_private_dir, locked_cache_path, validate_workers
 from mygit.git_runner import (
     MIRROR_REFSPECS,
     SAFE_MIRROR_PUSH_REFSPECS,
@@ -96,8 +95,7 @@ def _update_bare_clone(
     bare_path: Path, source_url: str, timeout_sec: int
 ) -> dict[str, str]:
     safe_url = validate_git_url(source_url)
-    bare_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    os.chmod(bare_path.parent, 0o700)
+    ensure_private_dir(bare_path.parent)
     if not bare_path.exists():
         run_git_checked(
             ["clone", "--bare", "--", safe_url, str(bare_path)],
@@ -284,8 +282,10 @@ def _sync_target_result(
     base_row = _base_target_row(job.repo.name, target_client.config.name, target_slug)
     if state in {"missing_skipped", "would_create"}:
         return _pending_state_row(base_row, state)
-    if ctx.options.dry_run or target_repo is None:
+    if ctx.options.dry_run:
         return {**base_row, "status": "WOULD_SYNC"}
+    if target_repo is None:
+        return {**base_row, "status": "SKIPPED", "reason": "NO_TARGET_URL"}
     diverged = _push_bare_to_target(job, target_repo.ssh_url, ctx)
     return _finalize_push_row(base_row, diverged, state)
 

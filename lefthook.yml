@@ -6,12 +6,12 @@ pre-commit:
   parallel: false
   commands:
     repo-bash-lint:
-      glob: "{*.sh,scripts/*.sh}"
+      glob: "{*.sh,scripts/*.sh,mygit,debian/preinst}"
       run: bash -c 'files=(); for f in "$@"; do [ -f "$f" ] && files+=("$f"); done; [ "${#files[@]}" -eq 0 ] && exit 0; docker run --rm --restart=no --network none --read-only --cap-drop=ALL --security-opt=no-new-privileges:true --tmpfs /tmp:size=32M,noexec,nosuid,nodev -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$(pwd):/repo:ro" -w /repo "${QA_BASH_IMAGE:-sinfallas/base-bash-qa:latest@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d}" bash -c '\''shellcheck -x "$@" && shfmt -i 2 -ci -d "$@"'\'' _ "${files[@]}"' _ {staged_files}
 
     repo-python-lint:
-      glob: "{src/**/*.py,tests/**/*.py,scripts/*.py}"
-      run: bash -c 'files=(); for f in "$@"; do [ -f "$f" ] && files+=("$f"); done; [ "${#files[@]}" -eq 0 ] && exit 0; QA_UID="$(id -u)" QA_GID="$(id -g)" QA_OFFLINE=1 docker compose -f docker-compose.qa.yml run --rm -T -u "$(id -u):$(id -g)" qa-backend bash -c '\''ruff check "$@" && ruff format --check "$@" && mypy --strict --cache-dir=/tmp/mypy-cache src/'\'' _ "${files[@]}"' _ {staged_files}
+      glob: "{src/**/*.py,tests/**/*.py,scripts/*.py,mutmut_gates.py}"
+      run: bash -c 'files=(); for f in "$@"; do [ -f "$f" ] && files+=("$f"); done; [ "${#files[@]}" -eq 0 ] && exit 0; QA_UID="$(id -u)" QA_GID="$(id -g)" QA_OFFLINE=1 docker compose -f docker-compose.qa.yml run --rm -T -u "$(id -u):$(id -g)" qa-backend bash -c '\''ruff check "$@" && ruff format --check "$@" && mypy --strict --cache-dir=/tmp/mypy-cache src/ mutmut_gates.py'\'' _ "${files[@]}"' _ {staged_files}
 
     secret-scan:
       glob: "**/*"
@@ -30,5 +30,4 @@ pre-push:
       run: ./scripts/auditar-infra.sh
 
     bash-bats:
-      run: |-
-        docker run --rm --restart=no --network none --read-only --cap-drop=ALL --security-opt=no-new-privileges:true --memory=512m --pids-limit=128 --tmpfs /tmp:size=64M,nosuid,nodev -u "$(id -u):$(id -g)" -e HOME=/tmp -e QA11X_INSIDE_DOCKER=1 -v "$(pwd):/repo:ro" -w /repo sinfallas/base-bash-qa:latest@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d bats tests/bats
+      run: make qa-bats

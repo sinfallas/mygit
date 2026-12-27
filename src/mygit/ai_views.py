@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import os
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from mygit.errors import ConfigError
-from mygit.git_runner import GitRunOptions, is_git_repo, run_git
+from mygit.git_runner import GitRunOptions, require_git_repo_root, run_git
+from mygit.log_views import LogCompactOptions, collect_log_compact
 from mygit.status_views import StatusAllOptions, collect_status_all
 
 DEFAULT_IGNORED_DIFF_GLOBS: tuple[str, ...] = (
@@ -36,7 +39,6 @@ DEFAULT_IGNORED_DIFF_GLOBS: tuple[str, ...] = (
 )
 _BINARY_SNIFF_BYTES = 8192
 _MAX_HUNK_CHARS = 80
-_MAX_LOG_LINE_CHARS = 140
 
 
 @dataclass(frozen=True)
@@ -49,15 +51,12 @@ class DiffSummaryOptions:
     include_lockfiles: bool = False
     stat_only: bool = False
     max_hunks: int = 5
+    timeout_sec: int = 300
 
 
-@dataclass(frozen=True)
-class LogCompactOptions:
-    """Options for compact single-line commit logs (REQ-021)."""
-
-    limit: int = 10
-    since: str | None = None
-    max_bytes: int = 2048
+def _validate_rev_arg(ref: str | None, label: str) -> None:
+    if ref is not None and ref.startswith("-"):
+        raise ConfigError(f"Invalid {label} ref (cannot start with '-'): {ref!r}")
 
 
 def _is_ignored_lockfile(rel_path: str) -> bool:
@@ -71,7 +70,7 @@ def _is_ignored_lockfile(rel_path: str) -> bool:
 def _build_diff_base_args(
     extra: list[str], *, staged: bool, base: str | None
 ) -> list[str]:
-    args = ["diff", *extra]
+    args = ["-c", "core.quotePath=false", "diff", *extra]
     if staged:
         args.append("--cached")
     if base:
@@ -102,13 +101,26 @@ def _parse_numstat_line(
     return "keep", entry
 
 
+def _update_hunk_paths(
+    line: str, current_path: str, pending_old: str
+) -> tuple[str, str]:
+    if line.startswith("diff --git "):
+        return "", ""
+    if line.startswith("--- a/"):
+        return current_path, line.removeprefix("--- a/").rstrip("\r\n\t")
+    if line.startswith("+++ b/"):
+        return line.removeprefix("+++ b/").rstrip("\r\n\t"), pending_old
+    resolved = pending_old if line == "+++ /dev/null" else current_path
+    return resolved, pending_old
+
+
 def _extract_hunks_by_file(diff_output: str) -> dict[str, list[str]]:
     hunks: dict[str, list[str]] = {}
     current_path = ""
+    pending_old = ""
     for line in diff_output.splitlines():
-        if line.startswith("+++ b/"):
-            current_path = line.removeprefix("+++ b/").strip()
-        elif line.startswith("@@ ") and current_path:
+        current_path, pending_old = _update_hunk_paths(line, current_path, pending_old)
+        if line.startswith("@@ ") and current_path:
             hunks.setdefault(current_path, []).append(line.strip()[:_MAX_HUNK_CHARS])
     return hunks
 
@@ -140,7 +152,7 @@ def _fetch_hunk_map(
         ["-U0", "--no-color"], staged=options.staged, base=options.base
     )
     args.extend(["--", *paths])
-    res = run_git(args, GitRunOptions(cwd=repo))
+    res = run_git(args, GitRunOptions(cwd=repo, timeout_sec=options.timeout_sec))
     return _extract_hunks_by_file(res.stdout) if res.returncode == 0 else {}
 
 
@@ -192,16 +204,30 @@ def _parse_numstat_output(
 _MAX_UNTRACKED_READ_BYTES = 1024 * 1024
 
 
+def _read_regular_bytes_bounded(path: Path) -> bytes | None:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    fd = -1
+    try:
+        fd = os.open(str(path), flags)
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        with os.fdopen(fd, "rb") as handle:
+            fd = -1
+            return handle.read(_MAX_UNTRACKED_READ_BYTES)
+    except OSError:
+        return None
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
 def _inspect_untracked_file(
     repo: Path, rel_path: str, *, include_lockfiles: bool
 ) -> tuple[str, dict[str, Any] | None]:
     if not include_lockfiles and _is_ignored_lockfile(rel_path):
         return "lockfile", None
-    full = repo / rel_path
-    try:
-        with full.open("rb") as handle:
-            raw = handle.read(_MAX_UNTRACKED_READ_BYTES)
-    except OSError:
+    raw = _read_regular_bytes_bounded(repo / rel_path)
+    if raw is None:
         return "ignore", None
     if b"\x00" in raw[:_BINARY_SNIFF_BYTES]:
         return "binary", None
@@ -213,9 +239,10 @@ def _inspect_untracked_file(
     }
 
 
-def _list_untracked_paths(repo: Path) -> list[str]:
+def _list_untracked_paths(repo: Path, *, timeout_sec: int = 300) -> list[str]:
     res = run_git(
-        ["ls-files", "--others", "--exclude-standard"], GitRunOptions(cwd=repo)
+        ["-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard"],
+        GitRunOptions(cwd=repo, timeout_sec=timeout_sec),
     )
     if res.returncode != 0:
         return []
@@ -223,11 +250,11 @@ def _list_untracked_paths(repo: Path) -> list[str]:
 
 
 def _collect_untracked_files(
-    repo: Path, *, include_lockfiles: bool
+    repo: Path, *, include_lockfiles: bool, timeout_sec: int = 300
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     entries: list[dict[str, Any]] = []
     skipped = {"binary": 0, "lockfile": 0}
-    for rel_path in _list_untracked_paths(repo):
+    for rel_path in _list_untracked_paths(repo, timeout_sec=timeout_sec):
         kind, item = _inspect_untracked_file(
             repo, rel_path, include_lockfiles=include_lockfiles
         )
@@ -247,7 +274,9 @@ def _append_untracked_if_needed(
     if options.staged or options.base:
         return 0
     untracked, u_skip = _collect_untracked_files(
-        repo, include_lockfiles=options.include_lockfiles
+        repo,
+        include_lockfiles=options.include_lockfiles,
+        timeout_sec=options.timeout_sec,
     )
     files.extend(untracked)
     skipped["binary"] += u_skip["binary"]
@@ -255,25 +284,36 @@ def _append_untracked_if_needed(
     return len(untracked)
 
 
-def _validate_diff_options(repo: Path, options: DiffSummaryOptions) -> None:
-    if not is_git_repo(repo):
-        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
+def _validate_diff_options(repo: Path, options: DiffSummaryOptions) -> Path:
+    root = require_git_repo_root(repo, timeout_sec=options.timeout_sec)
     if options.max_bytes < 128 or options.max_hunks < 0:
         raise ConfigError("max_bytes must be >= 128 and max_hunks must be >= 0.")
+    _validate_rev_arg(options.base, "--base")
+    return root
+
+
+def _run_diff_numstat(root: Path, options: DiffSummaryOptions) -> str:
+    numstat_args = _build_diff_base_args(
+        ["--numstat"], staged=options.staged, base=options.base
+    )
+    res = run_git(
+        numstat_args, GitRunOptions(cwd=root, timeout_sec=options.timeout_sec)
+    )
+    if res.returncode != 0:
+        detail = res.stderr.strip() or res.stdout.strip() or "git diff failed"
+        raise ConfigError(f"Could not compute diff summary: {detail}")
+    return res.stdout
 
 
 def collect_diff_summary(repo: Path, options: DiffSummaryOptions) -> dict[str, Any]:
     """Collect compact diff summary including untracked files within max_bytes (REQ-020)."""
-    _validate_diff_options(repo, options)
-    numstat_args = _build_diff_base_args(
-        ["--numstat"], staged=options.staged, base=options.base
-    )
-    res = run_git(numstat_args, GitRunOptions(cwd=repo))
+    root = _validate_diff_options(repo, options)
+    stdout = _run_diff_numstat(root, options)
     files, skipped = _parse_numstat_output(
-        res.stdout, include_lockfiles=options.include_lockfiles
+        stdout, include_lockfiles=options.include_lockfiles
     )
-    _attach_hunks(repo, files, options)
-    untracked_count = _append_untracked_if_needed(repo, files, skipped, options)
+    _attach_hunks(root, files, options)
+    untracked_count = _append_untracked_if_needed(root, files, skipped, options)
     template: dict[str, Any] = {
         "files_total": len(files),
         "untracked_total": untracked_count,
@@ -285,51 +325,17 @@ def collect_diff_summary(repo: Path, options: DiffSummaryOptions) -> dict[str, A
     return _fit_items_in_budget(template, "files", files, options.max_bytes)
 
 
-def collect_diff_stat_totals(repo: Path) -> dict[str, int]:
+def collect_diff_stat_totals(repo: Path, *, timeout_sec: int = 300) -> dict[str, int]:
     """Return compact diff totals for enriched context snapshots (REQ-016)."""
     summary = collect_diff_summary(
-        repo, DiffSummaryOptions(max_bytes=2048, stat_only=True)
+        repo,
+        DiffSummaryOptions(max_bytes=2048, stat_only=True, timeout_sec=timeout_sec),
     )
     return {
         "files": int(summary["files_total"]),
         "ins": int(summary["ins_total"]),
         "del": int(summary["del_total"]),
     }
-
-
-def _clip_line(line: str) -> str:
-    if len(line) <= _MAX_LOG_LINE_CHARS:
-        return line
-    return line[: _MAX_LOG_LINE_CHARS - 3].rstrip() + "..."
-
-
-def _non_empty_lines(stdout: str, returncode: int) -> list[str]:
-    if returncode != 0:
-        return []
-    return [_clip_line(line.strip()) for line in stdout.splitlines() if line.strip()]
-
-
-def collect_log_compact(repo: Path, options: LogCompactOptions) -> dict[str, Any]:
-    """Collect single-line compact commit log bounded to max_bytes (REQ-021)."""
-    if not is_git_repo(repo):
-        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
-    if options.limit < 1 or options.max_bytes < 128:
-        raise ConfigError("limit must be >= 1 and max_bytes must be >= 128.")
-    args = [
-        "log",
-        f"-n{options.limit}",
-        "--date=short",
-        "--pretty=format:%h|%ad|%an|%s",
-    ]
-    if options.since:
-        args.append(f"{options.since}..HEAD")
-    res = run_git(args, GitRunOptions(cwd=repo))
-    lines = _non_empty_lines(res.stdout, res.returncode)
-    result = _fit_items_in_budget(
-        {"total_returned": len(lines)}, "commits", lines, options.max_bytes
-    )
-    result["total_returned"] = len(result["commits"])
-    return result
 
 
 __all__ = [

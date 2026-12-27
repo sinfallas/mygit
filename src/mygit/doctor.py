@@ -19,7 +19,11 @@ from mygit.config import (
 )
 from mygit.config_validation import validate_safe_identifier
 from mygit.errors import ConfigError, ExitCode, MyGitError, redact_secrets
-from mygit.fs_safety import atomic_write_text
+from mygit.fs_safety import (
+    atomic_write_text,
+    ensure_private_dir,
+    strip_sensitive_env,
+)
 from mygit.git_runner import run_git
 from mygit.providers import ProviderClient, create_provider_client
 from mygit.safety import ensure_writable
@@ -58,6 +62,8 @@ base_url = "https://gitlab.com"
 git_host = "gitlab.com"
 namespace = "your_username"
 token_env = "MYGIT_GITLAB_TOKEN"
+# For self-hosted LAN/RFC1918 instances, opt in explicitly:
+# allow_private_network = true
 
 [[mirrors]]
 name = "github-to-gitlab"
@@ -77,10 +83,20 @@ prune = false
 _SSH_AUTH_SUCCESS_HINTS = (
     "successfully authenticated",
     "welcome to gitlab",
-    "hi ",
+    "authenticated via ssh key",
+    "logged in as ",
 )
 
 ClientFactory = Callable[[ProviderConfig, int], ProviderClient]
+
+
+def _ensure_can_create_config(target: Path, *, force: bool) -> None:
+    present = target.exists() or target.is_symlink()
+    if present and not force:
+        raise ConfigError(
+            f"Configuration file already exists: {target}",
+            hint="Pass --force to overwrite it.",
+        )
 
 
 def init_config_file(
@@ -93,13 +109,8 @@ def init_config_file(
     if safety is not None:
         ensure_writable(safety, "init")
     target = (path or default_config_path()).expanduser()
-    if target.exists() and not force:
-        raise ConfigError(
-            f"Configuration file already exists: {target}",
-            hint="Pass --force to overwrite it.",
-        )
-    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    os.chmod(target.parent, 0o700)
+    _ensure_can_create_config(target, force=force)
+    ensure_private_dir(target.parent)
     atomic_write_text(target, DEFAULT_CONFIG_TEMPLATE, mode=0o600)
     return {"path": str(target), "mode": "0600", "status": "created"}
 
@@ -147,6 +158,7 @@ def _check_ssh_agent() -> dict[str, Any]:
             capture_output=True,
             text=True,
             timeout=5,
+            env=strip_sensitive_env(),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
@@ -158,12 +170,17 @@ def _check_ssh_agent() -> dict[str, Any]:
     return _evaluate_ssh_agent_result(completed)
 
 
+def _matches_ssh_success(lower: str) -> bool:
+    if any(h in lower for h in _SSH_AUTH_SUCCESS_HINTS):
+        return True
+    return any(line.startswith("hi ") for line in lower.splitlines())
+
+
 def _evaluate_ssh_output(
     provider: ProviderConfig, completed: subprocess.CompletedProcess[str]
 ) -> dict[str, Any]:
-    combined = f"{completed.stdout}\n{completed.stderr}".strip()
-    lower = combined.lower()
-    if completed.returncode == 0 or any(h in lower for h in _SSH_AUTH_SUCCESS_HINTS):
+    combined = redact_secrets(f"{completed.stdout}\n{completed.stderr}".strip())
+    if completed.returncode == 0 or _matches_ssh_success(combined.lower()):
         return {
             "component": f"ssh:{provider.name}",
             "status": "PASS",
@@ -211,13 +228,14 @@ def probe_ssh(provider: ProviderConfig, timeout_sec: int = 10) -> dict[str, Any]
             capture_output=True,
             text=True,
             timeout=timeout_sec + 5,
+            env=strip_sensitive_env(),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {
             "component": f"ssh:{provider.name}",
             "status": "FAIL",
-            "detail": str(exc),
+            "detail": redact_secrets(str(exc)),
         }
     return _evaluate_ssh_output(provider, completed)
 
@@ -230,7 +248,7 @@ def _check_provider_api(
         return {
             "component": f"api:{provider.name}",
             "status": "SKIPPED",
-            "detail": "generic-ssh provider has no REST API",
+            "detail": f"{provider.provider_type} provider has no REST API",
         }
     try:
         info = client.check_auth()
@@ -277,7 +295,7 @@ def _check_config_section(
     ssh_probe: Callable[[ProviderConfig], dict[str, Any]],
     factory: ClientFactory,
 ) -> list[dict[str, Any]]:
-    if not target_cfg.exists():
+    if not target_cfg.exists() and not target_cfg.is_symlink():
         return [
             {
                 "component": "config",

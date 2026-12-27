@@ -19,6 +19,49 @@
             "debian",
             "architecture"
           ]
+        },
+        {
+          "source": "src/mygit/errors.py",
+          "forbidden": [
+            "src/mygit/cli.py",
+            "src/mygit/providers",
+            "src/mygit/mirror.py",
+            "src/mygit/daily.py",
+            "src/mygit/release.py"
+          ]
+        },
+        {
+          "source": "src/mygit/fs_safety.py",
+          "forbidden": [
+            "src/mygit/cli.py",
+            "src/mygit/providers",
+            "src/mygit/mirror.py",
+            "src/mygit/daily.py",
+            "src/mygit/release.py"
+          ]
+        },
+        {
+          "source": "src/mygit/config_models.py",
+          "forbidden": [
+            "src/mygit/cli.py",
+            "src/mygit/providers",
+            "src/mygit/mirror.py",
+            "src/mygit/git_runner.py",
+            "src/mygit/http_client.py"
+          ]
+        },
+        {
+          "source": "src/mygit/providers",
+          "forbidden": [
+            "src/mygit/cli.py",
+            "src/mygit/cli_daily_handlers.py",
+            "src/mygit/cli_v22.py",
+            "src/mygit/cli_release.py",
+            "src/mygit/mirror.py",
+            "src/mygit/daily.py",
+            "src/mygit/release.py",
+            "src/mygit/timer.py"
+          ]
         }
       ]
     }

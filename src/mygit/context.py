@@ -13,9 +13,16 @@ from mygit.ai_views import (
     collect_log_compact,
 )
 from mygit.config import AppConfig
-from mygit.errors import EXIT_CODE_DESCRIPTIONS, ConfigError
+from mygit.errors import EXIT_CODE_DESCRIPTIONS
 from mygit.fs_safety import parse_ahead_behind as _parse_ahead_behind
-from mygit.git_runner import GitRunOptions, is_git_repo, list_remotes, run_git
+from mygit.fs_safety import parse_porcelain_counts as _parse_porcelain_counts
+from mygit.git_runner import (
+    GitRunOptions,
+    list_remotes,
+    require_git_repo_root,
+    resolve_git_dir,
+    run_git,
+)
 from mygit.version import SCHEMA_VERSION, __version__
 
 MAX_CONTEXT_BYTES = 4096
@@ -147,7 +154,7 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
     {
         "name": "log-compact",
         "mutates": False,
-        "flags": ["-n", "--since", "--max-bytes"],
+        "flags": ["-n", "--limit", "--since", "--max-bytes"],
     },
     {
         "name": "status-all",
@@ -168,6 +175,7 @@ COMMAND_CATALOG: tuple[dict[str, Any], ...] = (
             "--exclude",
             "--include-forks",
             "--include-archived",
+            "--no-private",
             "--workers",
             "--dry-run",
             "--quiet-ok",
@@ -216,28 +224,14 @@ class ContextOptions:
 
     recent: int = 0
     with_diff_stat: bool = False
+    timeout_sec: int = 300
 
 
-def _increment_status_counts(counts: dict[str, int], code: str) -> None:
-    if code == "??":
-        counts["untracked"] += 1
-        return
-    if code[0] != " ":
-        counts["staged"] += 1
-    if code[1] != " ":
-        counts["unstaged"] += 1
-
-
-def _parse_porcelain_counts(lines: list[str]) -> dict[str, int]:
-    counts = {"staged": 0, "unstaged": 0, "untracked": 0}
-    for line in lines:
-        if len(line) >= 2:
-            _increment_status_counts(counts, line[:2])
-    return counts
-
-
-def _list_worktree_paths(repo: Path) -> list[str]:
-    res = run_git(["worktree", "list", "--porcelain"], GitRunOptions(cwd=repo))
+def _list_worktree_paths(repo: Path, timeout_sec: int = 300) -> list[str]:
+    res = run_git(
+        ["worktree", "list", "--porcelain"],
+        GitRunOptions(cwd=repo, timeout_sec=timeout_sec),
+    )
     if res.returncode != 0:
         return []
     return [
@@ -247,38 +241,46 @@ def _list_worktree_paths(repo: Path) -> list[str]:
     ]
 
 
-def _find_git_locks(repo: Path) -> list[str]:
-    git_dir = repo / ".git"
-    if not git_dir.is_dir():
+def _format_lock_path(lock_path: Path, repo: Path, git_dir: Path) -> str:
+    if lock_path.is_relative_to(repo):
+        return str(lock_path.relative_to(repo))
+    return str(lock_path.relative_to(git_dir))
+
+
+def _find_git_locks(repo: Path, timeout_sec: int = 300) -> list[str]:
+    git_dir = resolve_git_dir(repo, timeout_sec=timeout_sec)
+    if git_dir is None or not git_dir.is_dir():
         return []
     return sorted(
-        str(p.relative_to(repo)) for p in git_dir.rglob("*.lock") if p.is_file()
+        _format_lock_path(p, repo, git_dir)
+        for p in git_dir.rglob("*.lock")
+        if p.is_file()
     )
 
 
-def _stash_count(repo: Path) -> int:
-    res = run_git(["stash", "list"], GitRunOptions(cwd=repo))
+def _stash_count(repo: Path, timeout_sec: int = 300) -> int:
+    res = run_git(["stash", "list"], GitRunOptions(cwd=repo, timeout_sec=timeout_sec))
     if res.returncode != 0:
         return 0
     return len([line for line in res.stdout.splitlines() if line.strip()])
 
 
-def _head_info(repo: Path) -> tuple[str, str]:
-    branch_res = run_git(["rev-parse", "--abbrev-ref", "HEAD"], GitRunOptions(cwd=repo))
-    head_res = run_git(["rev-parse", "--short", "HEAD"], GitRunOptions(cwd=repo))
+def _head_info(repo: Path, timeout_sec: int) -> tuple[str, str]:
+    opts = GitRunOptions(cwd=repo, timeout_sec=timeout_sec)
+    branch_res = run_git(["rev-parse", "--abbrev-ref", "HEAD"], opts)
+    head_res = run_git(["rev-parse", "--short", "HEAD"], opts)
     branch = branch_res.stdout.strip() if branch_res.returncode == 0 else ""
     head = head_res.stdout.strip() if head_res.returncode == 0 else ""
     return branch, head
 
 
-def _trim_to_budget(
-    payload: dict[str, Any], limit: int = MAX_CONTEXT_BYTES
-) -> dict[str, Any]:
-    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode(
-        "utf-8"
+def _encoded_len(payload: dict[str, Any]) -> int:
+    return len(
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     )
-    if len(encoded) <= limit:
-        return payload
+
+
+def _cap_collections(payload: dict[str, Any]) -> dict[str, Any]:
     trimmed = dict(payload)
     trimmed["worktrees"] = trimmed.get("worktrees", [])[:5]
     trimmed["git_locks"] = trimmed.get("git_locks", [])[:5]
@@ -289,16 +291,58 @@ def _trim_to_budget(
     return trimmed
 
 
+def _strip_bulky_fields(payload: dict[str, Any]) -> dict[str, Any]:
+    trimmed = dict(payload)
+    trimmed.pop("recent", None)
+    trimmed.pop("diff_stat", None)
+    trimmed["worktrees"] = []
+    trimmed["git_locks"] = []
+    trimmed["remotes"] = {}
+    trimmed["truncated"] = True
+    return trimmed
+
+
+def _trim_strings_to_limit(payload: dict[str, Any], limit: int) -> dict[str, Any]:
+    trimmed = dict(payload)
+    for key in ("repo", "branch"):
+        excess = _encoded_len(trimmed) - limit
+        if excess <= 0:
+            break
+        val = str(trimmed.get(key, ""))
+        keep = max(0, len(val) - excess - 3)
+        trimmed[key] = (val[:keep] + "...") if keep > 0 else ""
+    return trimmed
+
+
+def _trim_to_budget(
+    payload: dict[str, Any], limit: int = MAX_CONTEXT_BYTES
+) -> dict[str, Any]:
+    if _encoded_len(payload) <= limit:
+        return payload
+    trimmed = _cap_collections(payload)
+    if _encoded_len(trimmed) <= limit:
+        return trimmed
+    trimmed = _strip_bulky_fields(trimmed)
+    if _encoded_len(trimmed) <= limit:
+        return trimmed
+    return _trim_strings_to_limit(trimmed, limit)
+
+
 def _enrich_context(
     repo: Path, payload: dict[str, Any], opts: ContextOptions
 ) -> dict[str, Any]:
     if opts.recent > 0:
         log_data = collect_log_compact(
-            repo, LogCompactOptions(limit=opts.recent, max_bytes=1024)
+            repo,
+            LogCompactOptions(
+                limit=opts.recent, max_bytes=1024, timeout_sec=opts.timeout_sec
+            ),
         )
         payload["recent"] = log_data["commits"]
     if opts.with_diff_stat:
-        payload["diff_stat"] = collect_diff_stat_totals(repo)
+        payload["diff_stat"] = collect_diff_stat_totals(
+            repo, timeout_sec=opts.timeout_sec
+        )
     return payload
 
 
@@ -306,33 +350,33 @@ def collect_repo_context(
     repo: Path, options: ContextOptions | None = None
 ) -> dict[str, Any]:
     """Collect compact <= 4096 byte repository snapshot (REQ-016)."""
-    if not is_git_repo(repo):
-        raise ConfigError(
-            f"Directory is not a valid Git repository: {repo}",
-            hint="Run this command inside a Git repository.",
-        )
-    status_res = run_git(["status", "-b", "--porcelain=v1"], GitRunOptions(cwd=repo))
+    timeout = options.timeout_sec if options is not None else 300
+    root = require_git_repo_root(repo, timeout_sec=timeout)
+    status_res = run_git(
+        ["status", "-b", "--porcelain=v1"],
+        GitRunOptions(cwd=root, timeout_sec=timeout),
+    )
     lines = status_res.stdout.splitlines()
     header = lines[0] if lines else ""
     ahead, behind = _parse_ahead_behind(header)
     counts = _parse_porcelain_counts(lines[1:])
-    branch, head = _head_info(repo)
+    branch, head = _head_info(root, timeout)
     payload: dict[str, Any] = {
-        "repo": str(repo.resolve()),
+        "repo": str(root),
         "branch": branch,
         "head": head,
         "dirty": sum(counts.values()) > 0,
         "ahead": ahead,
         "behind": behind,
         "counts": counts,
-        "remotes": list_remotes(repo),
-        "worktrees": _list_worktree_paths(repo),
-        "stashes": _stash_count(repo),
-        "git_locks": _find_git_locks(repo),
+        "remotes": list_remotes(root),
+        "worktrees": _list_worktree_paths(root, timeout),
+        "stashes": _stash_count(root, timeout),
+        "git_locks": _find_git_locks(root, timeout),
         "truncated": False,
     }
     if options is not None:
-        _enrich_context(repo, payload, options)
+        _enrich_context(root, payload, options)
     return _trim_to_budget(payload)
 
 

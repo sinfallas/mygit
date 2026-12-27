@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-import shutil
+import os
+import stat
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -40,8 +42,11 @@ def _missing_worktree_fields() -> dict[str, Any]:
     }
 
 
-def _read_worktree_status_lines(wt_path: Path) -> list[str]:
-    status_res = run_git(["status", "-b", "--porcelain=v1"], GitRunOptions(cwd=wt_path))
+def _read_worktree_status_lines(wt_path: Path, *, timeout_sec: int = 300) -> list[str]:
+    status_res = run_git(
+        ["status", "-b", "--porcelain=v1"],
+        GitRunOptions(cwd=wt_path, timeout_sec=timeout_sec),
+    )
     if status_res.returncode != 0:
         detail = (
             status_res.stderr.strip()
@@ -52,12 +57,14 @@ def _read_worktree_status_lines(wt_path: Path) -> list[str]:
     return status_res.stdout.splitlines()
 
 
-def enrich_worktree_entry(entry: dict[str, Any]) -> dict[str, Any]:
+def enrich_worktree_entry(
+    entry: dict[str, Any], *, timeout_sec: int = 300
+) -> dict[str, Any]:
     """Enrich a parsed worktree entry with dirty/ahead/behind status (REQ-029)."""
     wt_path = _resolve_existing_dir(str(entry.get("path", "")))
     if wt_path is None:
         return {**entry, **_missing_worktree_fields()}
-    lines = _read_worktree_status_lines(wt_path)
+    lines = _read_worktree_status_lines(wt_path, timeout_sec=timeout_sec)
     header = lines[0] if lines else ""
     ahead, behind = parse_ahead_behind(header)
     counts = parse_porcelain_counts(lines[1:])
@@ -92,8 +99,22 @@ def _validate_relative_path(rel: str) -> Path:
     return rel_path
 
 
+def _ensure_no_source_symlink_chain(
+    source_repo: Path, rel_path: Path, rel: str
+) -> None:
+    current = source_repo
+    for part in rel_path.parts:
+        current = current / part
+        if current.is_symlink():
+            raise ConfigError(
+                f"Worktree copy_files supports regular non-symlink files only: {rel}",
+                hint="List individual regular files instead of directories or symlinks.",
+            )
+
+
 def _resolve_seed_source(source_repo: Path, rel: str) -> Path:
     rel_path = _validate_relative_path(rel)
+    _ensure_no_source_symlink_chain(source_repo, rel_path, rel)
     root = source_repo.resolve()
     candidate = (source_repo / rel_path).resolve()
     if not candidate.is_relative_to(root):
@@ -106,16 +127,13 @@ def _resolve_seed_source(source_repo: Path, rel: str) -> Path:
 
 def _enforce_seed_safety(
     rel: str,
-    resolved_rel: str,
     safety: SafetyConfig,
     *,
     allow_risky: bool,
 ) -> None:
     if allow_risky or not safety.block_secret_files:
         return
-    if matches_secret_glob(rel, safety.secret_path_globs) or matches_secret_glob(
-        resolved_rel, safety.secret_path_globs
-    ):
+    if matches_secret_glob(rel, safety.secret_path_globs):
         raise GuardrailError(
             f"Worktree seeding blocked secret-matching path: {rel}",
             hint="Remove the secret path from copy_files or pass --allow-risky.",
@@ -148,8 +166,7 @@ def _resolve_plan_entry(
     options: WorktreeSeedOptions,
 ) -> Path | None:
     src = _resolve_seed_source(source_repo, rel)
-    resolved_rel = str(src.relative_to(source_repo.resolve()))
-    _enforce_seed_safety(rel, resolved_rel, safety, allow_risky=options.allow_risky)
+    _enforce_seed_safety(rel, safety, allow_risky=options.allow_risky)
     if not src.exists():
         return None
     if src.is_symlink() or not src.is_file():
@@ -171,6 +188,45 @@ def _ensure_no_symlink_chain(root: Path, rel_path: Path) -> None:
             )
 
 
+def _read_seed_bytes_nofollow(src: Path, rel: str) -> tuple[bytes, int]:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(src, flags)
+    except OSError as exc:
+        raise ConfigError(
+            f"Worktree copy_files supports regular non-symlink files only: {rel}",
+            hint="List individual regular files instead of directories or symlinks.",
+        ) from exc
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise ConfigError(
+                f"Worktree copy_files supports regular non-symlink files only: {rel}",
+                hint="List individual regular files instead of directories or symlinks.",
+            )
+        with os.fdopen(fd, "rb") as handle:
+            fd = -1
+            return handle.read(), stat.S_IMODE(info.st_mode)
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
+def _atomic_write_bytes(dst: Path, raw: bytes, mode: int) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{dst.name}.", dir=str(dst.parent))
+    try:
+        os.fchmod(fd, mode)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(raw)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, dst)
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+
+
 def _copy_seed_file(src: Path, target_wt: Path, rel: str) -> None:
     rel_path = _validate_relative_path(rel)
     _ensure_no_symlink_chain(target_wt, rel_path)
@@ -179,7 +235,8 @@ def _copy_seed_file(src: Path, target_wt: Path, rel: str) -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
     if not dst.resolve().is_relative_to(base):
         raise GuardrailError(f"Worktree seed target escapes worktree: {rel}")
-    shutil.copy2(src, dst)
+    raw, mode = _read_seed_bytes_nofollow(src, rel)
+    _atomic_write_bytes(dst, raw, mode)
 
 
 def seed_worktree_files(

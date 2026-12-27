@@ -236,7 +236,11 @@ def test_seg_01_and_08_provider_pagination_and_fail_closed(
     evil_link = '<https://evil.example.test/steal>; rel="next"'
     monkeypatch.setattr(
         "mygit.providers.github.http_json_request",
-        lambda _spec: HttpResponse(200, {"link": evil_link}, "[]"),
+        lambda spec: (
+            HttpResponse(200, {}, '{"login":"alice"}')
+            if spec.url.endswith("/user")
+            else HttpResponse(200, {"link": evil_link}, "[]")
+        ),
     )
     with pytest.raises(AuthNetworkError, match="cross-origin GitHub"):
         GitHubProvider(gh_cfg).list_repos()
@@ -244,7 +248,11 @@ def test_seg_01_and_08_provider_pagination_and_fail_closed(
     loop_link = '<https://api.github.com/user/repos?page=2>; rel="next"'
     monkeypatch.setattr(
         "mygit.providers.github.http_json_request",
-        lambda _spec: HttpResponse(200, {"link": loop_link}, "[]"),
+        lambda spec: (
+            HttpResponse(200, {}, '{"login":"alice"}')
+            if spec.url.endswith("/user")
+            else HttpResponse(200, {"link": loop_link}, "[]")
+        ),
     )
     with pytest.raises(AuthNetworkError, match="pagination limit"):
         GitHubProvider(gh_cfg).list_repos()
@@ -318,7 +326,11 @@ def test_seg_01_and_08_provider_pagination_and_fail_closed(
     )
     monkeypatch.setattr(
         "mygit.providers.forgejo.http_json_request",
-        lambda _spec: HttpResponse(200, {}, full_page),
+        lambda spec: (
+            HttpResponse(200, {}, '{"login":"alice"}')
+            if spec.url.endswith("/user")
+            else HttpResponse(200, {}, full_page)
+        ),
     )
     with pytest.raises(AuthNetworkError, match=str(MAX_PAGINATION_PAGES)):
         ForgejoProvider(fj_cfg).list_repos()

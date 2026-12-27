@@ -16,6 +16,7 @@ from mygit.http_client import (
     validate_same_origin,
 )
 from mygit.providers.base import ProviderClient, RepoInfo
+from mygit.version import __version__
 
 _NEXT_LINK_RE = re.compile(r'<([^>]+)>;\s*rel="next"')
 _DEFAULT_GH_API = "https://api.github.com"
@@ -32,7 +33,7 @@ class GitHubProvider(ProviderClient):
         return {
             "Authorization": f"Bearer {token}",
             "Accept": "application/vnd.github+json",
-            "User-Agent": "mygit/2.0",
+            "User-Agent": f"mygit/{__version__}",
             "X-GitHub-Api-Version": "2022-11-28",
         }
 
@@ -52,6 +53,7 @@ class GitHubProvider(ProviderClient):
                 timeout_sec=self.timeout_sec,
                 verify_tls=self.config.verify_tls,
                 allow_insecure_http=self.config.allow_insecure_http,
+                allow_private_network=self.config.allow_private_network,
                 secrets=(token,),
             )
         )
@@ -92,13 +94,35 @@ class GitHubProvider(ProviderClient):
             return None
         return validate_same_origin(self._api_base, match.group(1), context="GitHub")
 
-    def list_repos(self) -> list[RepoInfo]:
-        """List paginated repositories for the configured namespace (REQ-008)."""
-        url: str | None = (
-            f"{self._api_base}/user/repos"
-            "?per_page=100&affiliation=owner,organization_member&sort=full_name"
+    def _initial_list_url(self) -> tuple[str, bool]:
+        auth = self.check_auth()
+        if auth["login"].lower() == self.config.namespace.lower():
+            return (
+                f"{self._api_base}/user/repos"
+                "?per_page=100&affiliation=owner,organization_member&sort=full_name",
+                True,
+            )
+        owner = quote(self.config.namespace, safe="")
+        return (
+            f"{self._api_base}/orgs/{owner}/repos?per_page=100&type=all&sort=full_name",
+            False,
         )
+
+    def _collect_page_repos(
+        self, data: list[dict[str, Any]], *, filter_owner: bool
+    ) -> list[RepoInfo]:
         target_ns = self.config.namespace.lower()
+        return [
+            self._to_repo_info(item)
+            for item in data
+            if not filter_owner
+            or str(item.get("owner", {}).get("login", "")).lower() == target_ns
+        ]
+
+    def list_repos(self) -> list[RepoInfo]:
+        """List paginated repositories for the configured user or org (REQ-008)."""
+        url: str | None
+        url, filter_owner = self._initial_list_url()
         repos: list[RepoInfo] = []
         pages = 0
         while url:
@@ -108,10 +132,7 @@ class GitHubProvider(ProviderClient):
                     f"Provider '{self.config.name}' exceeded pagination limit ({MAX_PAGINATION_PAGES})."
                 )
             data, headers = self._request("GET", url)
-            for item in data:
-                owner = str(item.get("owner", {}).get("login", "")).lower()
-                if owner == target_ns:
-                    repos.append(self._to_repo_info(item))
+            repos.extend(self._collect_page_repos(data, filter_owner=filter_owner))
             url = self._next_url(headers)
         return repos
 
@@ -128,6 +149,7 @@ class GitHubProvider(ProviderClient):
                 timeout_sec=self.timeout_sec,
                 verify_tls=self.config.verify_tls,
                 allow_insecure_http=self.config.allow_insecure_http,
+                allow_private_network=self.config.allow_private_network,
                 secrets=(token,),
             )
         )

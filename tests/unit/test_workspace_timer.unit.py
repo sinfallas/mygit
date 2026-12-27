@@ -370,8 +370,8 @@ def test_timer_default_dir_and_unit_rendering(
     assert "ExecStart=/usr/local/bin/mygit mirror sync --quiet-ok" in svc_detected
 
     monkeypatch.setattr("mygit.timer.shutil.which", lambda _: None)
-    svc_fallback = render_service_unit(TimerInstallOptions())
-    assert "ExecStart=mygit mirror sync --quiet-ok" in svc_fallback
+    with pytest.raises(ConfigError, match="absolute path"):
+        render_service_unit(TimerInstallOptions())
 
     cfg_path = tmp_path / "my dir" / "config.toml"
     custom = TimerInstallOptions(
@@ -589,10 +589,12 @@ def test_timer_remove_cleans_units_and_handles_absent(tmp_path: Path) -> None:
     assert not (udir / SERVICE_UNIT_NAME).exists()
     assert not (udir / TIMER_UNIT_NAME).exists()
 
-    again = timer_remove(SafetyConfig(), udir, systemctl_runner=lambda _a: (True, "ok"))
+    again = timer_remove(
+        SafetyConfig(), udir, systemctl_runner=lambda _a: (False, "no")
+    )
     assert again["status"] == "absent"
     assert again["removed"] == []
-    assert again["systemctl_detail"] == "ok"
+    assert again["exit_code"] == int(ExitCode.OK)
 
 
 def test_timer_read_only_blocks_install_and_remove(tmp_path: Path) -> None:

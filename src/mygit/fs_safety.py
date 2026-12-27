@@ -6,7 +6,7 @@ import fcntl
 import os
 import stat
 import tempfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -21,6 +21,15 @@ _STRIP_ENV_EXACT = frozenset(
         "GITHUB_TOKEN",
         "GH_TOKEN",
         "GITLAB_TOKEN",
+        "FORGEJO_TOKEN",
+        "GITEA_TOKEN",
+        "CODEBERG_TOKEN",
+        "BITBUCKET_TOKEN",
+        "BITBUCKET_APP_PASSWORD",
+        "NPM_TOKEN",
+        "AWS_SECRET_ACCESS_KEY",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
         "GIT_EXTERNAL_DIFF",
     }
 )
@@ -33,16 +42,43 @@ def validate_workers(workers: int, *, label: str = "workers") -> int:
     return workers
 
 
-def _is_sensitive_env_key(key: str) -> bool:
-    if key in _STRIP_ENV_EXACT:
+def _is_sensitive_env_key(key: str, extra_keys: frozenset[str] = frozenset()) -> bool:
+    if key in _STRIP_ENV_EXACT or key in extra_keys:
         return True
     return key.startswith("MYGIT_") and key.endswith("_TOKEN")
 
 
-def strip_sensitive_env(source: Mapping[str, str] | None = None) -> dict[str, str]:
+def _blocked_env_keys(extra_keys: Sequence[str]) -> frozenset[str]:
+    return frozenset(key for key in extra_keys if key)
+
+
+def strip_sensitive_env(
+    source: Mapping[str, str] | None = None,
+    *,
+    extra_keys: Sequence[str] = (),
+) -> dict[str, str]:
     """Copy process env excluding known ambient secret tokens and external diff hooks."""
     base = os.environ if source is None else source
-    return {key: val for key, val in base.items() if not _is_sensitive_env_key(key)}
+    blocked = _blocked_env_keys(extra_keys)
+    return {
+        key: val for key, val in base.items() if not _is_sensitive_env_key(key, blocked)
+    }
+
+
+def ensure_private_dir(path: Path) -> None:
+    """Create directory with 0700 mode without altering permissions of pre-existing dirs."""
+    existed = path.exists()
+    path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if not existed:
+        os.chmod(path, 0o700)
+
+
+def read_file_mode(path: Path, default: int = 0o644) -> int:
+    """Return existing file permission bits via lstat, or default when absent."""
+    try:
+        return stat.S_IMODE(path.lstat().st_mode)
+    except OSError:
+        return default
 
 
 def atomic_write_text(path: Path, content: str, *, mode: int = 0o600) -> None:
@@ -121,8 +157,7 @@ def locked_cache_path(
     cache_parent: Path, lock_name: str, target_path: Path
 ) -> Iterator[Path]:
     """Ensure 0700 parent dir and acquire an exclusive non-symlink flock file."""
-    cache_parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    os.chmod(cache_parent, 0o700)
+    ensure_private_dir(cache_parent)
     lock_path = cache_parent / f".{lock_name}.lock"
     flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
     fd = os.open(str(lock_path), flags, 0o600)
@@ -138,10 +173,12 @@ __all__ = [
     "MAX_WORKERS",
     "TRUTHY_ENV",
     "atomic_write_text",
+    "ensure_private_dir",
     "extract_bracket_metric",
     "locked_cache_path",
     "parse_ahead_behind",
     "parse_porcelain_counts",
+    "read_file_mode",
     "read_regular_nofollow",
     "strip_sensitive_env",
     "validate_workers",

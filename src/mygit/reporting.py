@@ -47,7 +47,7 @@ class EmitOptions:
 
 def use_color(stream: TextIO | None = None) -> bool:
     """Determine whether ANSI color is allowed, respecting NO_COLOR (REQ-014)."""
-    if os.environ.get("NO_COLOR") is not None:
+    if os.environ.get("NO_COLOR"):
         return False
     target = stream or sys.stdout
     try:

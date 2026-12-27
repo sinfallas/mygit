@@ -15,6 +15,7 @@ from mygit.http_client import (
     http_json_request,
 )
 from mygit.providers.base import ProviderClient, RepoInfo
+from mygit.version import __version__
 
 _DEFAULT_GL_BASE = "https://gitlab.com"
 
@@ -39,11 +40,12 @@ class GitLabProvider(ProviderClient):
             HttpRequestSpec(
                 method=method,
                 url=url,
-                headers={"PRIVATE-TOKEN": token, "User-Agent": "mygit/2.0"},
+                headers={"PRIVATE-TOKEN": token, "User-Agent": f"mygit/{__version__}"},
                 payload=payload,
                 timeout_sec=self.timeout_sec,
                 verify_tls=self.config.verify_tls,
                 allow_insecure_http=self.config.allow_insecure_http,
+                allow_private_network=self.config.allow_private_network,
                 secrets=(token,),
             )
         )

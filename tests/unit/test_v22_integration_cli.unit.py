@@ -315,7 +315,10 @@ def test_req_029_req_033_req_034_req_035_cli_v22_commands(
     capsys.readouterr()
 
     unit_dir = tmp_path / "systemd-user"
-    with patch("mygit.timer._default_systemctl", return_value=(True, "enabled")):
+    with (
+        patch("mygit.timer.shutil.which", return_value="/usr/bin/mygit"),
+        patch("mygit.timer._default_systemctl", return_value=(True, "enabled")),
+    ):
         assert (
             run_cli(
                 [

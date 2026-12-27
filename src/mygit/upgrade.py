@@ -227,13 +227,19 @@ def _check_result(latest: str, info: InstallInfo, *, newer: bool) -> dict[str, A
     return _upgrade_payload(latest, info, status, update_available=newer)
 
 
+def _resolve_upgrade_runtime(runtime: UpgradeRuntime | None) -> UpgradeRuntime:
+    return runtime if runtime is not None else UpgradeRuntime()
+
+
 def run_upgrade(
     options: UpgradeOptions,
     safety: SafetyConfig,
     runtime: UpgradeRuntime | None = None,
 ) -> dict[str, Any]:
     """Check for PyPI updates and optionally upgrade via detected installer (REQ-041)."""
-    rt = runtime if runtime is not None else UpgradeRuntime()
+    if not options.check:
+        ensure_writable(safety, "upgrade")
+    rt = _resolve_upgrade_runtime(runtime)
     info = rt.install_info or detect_install_method()
     latest = fetch_latest_pypi_version(
         pypi_url=options.pypi_url,
@@ -243,7 +249,6 @@ def run_upgrade(
     newer = is_newer_version(__version__, latest)
     if options.check or not newer:
         return _check_result(latest, info, newer=newer)
-    ensure_writable(safety, "upgrade")
     return _apply_upgrade(latest, info, options, rt)
 
 

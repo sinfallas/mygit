@@ -16,6 +16,7 @@ from mygit.providers.base import HttpRequestSpec, HttpResponse
 from mygit.providers.bitbucket import BitbucketProvider, normalize_bitbucket_slug
 from mygit.providers.forgejo import ForgejoProvider
 from mygit.providers.local_bare import LocalBareProvider
+from mygit.version import __version__
 
 _FORGEJO_ENV = "MYGIT_TEST_FORGEJO_TOK"
 _FORGEJO_TOK = "fj-synthetic-secret-4242"
@@ -225,7 +226,7 @@ def test_forgejo_base_url_normalization(
     assert auth == {"login": "alice", "provider": "codeberg"}
     assert stub.specs[0].url == f"{expected}/user"
     assert stub.specs[0].headers["Authorization"] == f"token {_FORGEJO_TOK}"
-    assert stub.specs[0].headers["User-Agent"] == "mygit/2.2"
+    assert stub.specs[0].headers["User-Agent"] == f"mygit/{__version__}"
     assert stub.specs[0].secrets == (_FORGEJO_TOK,)
 
 
@@ -271,7 +272,13 @@ def test_forgejo_list_repos_multipage_and_namespace_filter(
     page2 = [
         {"name": "app-three", "owner": {"login": "alice"}, "archived": True},
     ]
-    stub = _HttpStub([_json_resp(200, page1), _json_resp(200, page2)])
+    stub = _HttpStub(
+        [
+            _json_resp(200, {"login": "alice"}),
+            _json_resp(200, page1),
+            _json_resp(200, page2),
+        ]
+    )
     monkeypatch.setattr("mygit.providers.forgejo.http_json_request", stub)
 
     repos = ForgejoProvider(_forgejo_cfg(namespace="alice")).list_repos()
@@ -282,8 +289,8 @@ def test_forgejo_list_repos_multipage_and_namespace_filter(
     assert repos[1].ssh_url == "git@codeberg.org:alice/app-two.git"
     assert repos[1].empty is True
     assert repos[2].archived is True
-    assert stub.specs[0].url.endswith("/user/repos?page=1&limit=50")
-    assert stub.specs[1].url.endswith("/user/repos?page=2&limit=50")
+    assert stub.specs[1].url.endswith("/user/repos?page=1&limit=50")
+    assert stub.specs[2].url.endswith("/user/repos?page=2&limit=50")
 
 
 def test_forgejo_list_repos_stops_on_empty_page(
@@ -292,12 +299,18 @@ def test_forgejo_list_repos_stops_on_empty_page(
     """REQ-031: list_repos stops cleanly when a subsequent page is empty."""
     monkeypatch.setenv(_FORGEJO_ENV, _FORGEJO_TOK)
     page1 = [{"name": f"r{i}", "owner": {"login": "alice"}} for i in range(50)]
-    stub = _HttpStub([_json_resp(200, page1), _json_resp(200, [])])
+    stub = _HttpStub(
+        [
+            _json_resp(200, {"login": "alice"}),
+            _json_resp(200, page1),
+            _json_resp(200, []),
+        ]
+    )
     monkeypatch.setattr("mygit.providers.forgejo.http_json_request", stub)
 
     repos = ForgejoProvider(_forgejo_cfg(namespace="alice")).list_repos()
     assert len(repos) == 50
-    assert len(stub.specs) == 2
+    assert len(stub.specs) == 3
 
 
 def test_forgejo_get_repo_hit_miss_and_redacted_error(

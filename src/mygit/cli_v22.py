@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from mygit.agent_init import AgentInitOptions, run_agent_init
-from mygit.config import AppConfig, load_config
+from mygit.config import AppConfig
 from mygit.errors import ConfigError, ExitCode
 from mygit.reporting import CommandOutcome, apply_quiet_ok
 from mygit.timer import TimerInstallOptions, timer_install, timer_remove, timer_status
@@ -48,9 +48,15 @@ def _register_workspace(subparsers: Any, common: argparse.ArgumentParser) -> Non
     p_clone.add_argument("--exclude", action="append", default=[])
     p_clone.add_argument("--include-forks", action="store_true")
     p_clone.add_argument("--include-archived", action="store_true")
+    p_clone.add_argument(
+        "--no-private",
+        action="store_true",
+        help="Exclude private repositories from workspace clone",
+    )
     p_clone.add_argument("--workers", type=int, default=None)
     p_clone.add_argument("--dry-run", action="store_true")
-    p_clone.add_argument("--quiet-ok", action="store_true")
+    clone_ai = p_clone.add_argument_group("AI / Automation options")
+    clone_ai.add_argument("--quiet-ok", action="store_true")
 
 
 def _register_timer(subparsers: Any, common: argparse.ArgumentParser) -> None:
@@ -116,6 +122,7 @@ def _build_workspace_options(
         target_dir=target_dir,
         include=tuple(args.include),
         exclude=tuple(args.exclude),
+        include_private=not bool(getattr(args, "no_private", False)),
         include_forks=bool(args.include_forks),
         include_archived=bool(args.include_archived),
         workers=workers,
@@ -129,8 +136,12 @@ def handle_workspace(
     """Handle `mygit workspace clone` (REQ-034)."""
     if args.workspace_action != "clone":
         raise ConfigError("Required workspace subcommand: clone.")
-    loaded = load_config(config.config_path, require_exists=True)
-    data = clone_provider_workspace(loaded, _build_workspace_options(args, loaded, cwd))
+    if not config.config_path.exists():
+        raise ConfigError(
+            f"Configuration file not found: {config.config_path}",
+            hint="Run 'mygit init' to generate a secure (0600) template.",
+        )
+    data = clone_provider_workspace(config, _build_workspace_options(args, config, cwd))
     s = data["summary"]
     line = (
         f"Workspace clone -> cloned={s['cloned']} skipped={s['skipped']} "
@@ -158,6 +169,7 @@ def _timer_install_cmd(args: argparse.Namespace, config: AppConfig) -> CommandOu
     data = timer_install(opts, config.safety)
     return CommandOutcome(
         command="timer install",
+        exit_code=ExitCode(int(data["exit_code"])),
         data=data,
         human_lines=[f"Timer install: {data['status']} ({data['unit_dir']})"],
     )
@@ -177,6 +189,7 @@ def _timer_remove_cmd(args: argparse.Namespace, config: AppConfig) -> CommandOut
     data = timer_remove(config.safety, unit_dir=args.unit_dir)
     return CommandOutcome(
         command="timer remove",
+        exit_code=ExitCode(int(data["exit_code"])),
         data=data,
         human_lines=[f"Timer removed: {len(data['removed'])} unit file(s)."],
     )

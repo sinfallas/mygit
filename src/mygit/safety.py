@@ -7,12 +7,18 @@ import fnmatch
 import os
 import re
 import stat
-from dataclasses import dataclass
 from pathlib import Path
 
 from mygit.config import SafetyConfig
 from mygit.errors import GuardrailError
 from mygit.git_runner import GitRunOptions, is_interactive, run_git_checked
+from mygit.safety_staged import (
+    SafetyFinding,
+    ScanHooks,
+    inspect_staged_path,
+    inspect_working_path,
+    staged_paths,
+)
 
 _CONTENT_SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("github_token", re.compile(r"gh[pousr]_[A-Za-z0-9_]{20,}")),
@@ -24,17 +30,9 @@ _CONTENT_SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("openai_or_api_key", re.compile(r"sk-[A-Za-z0-9_-]{20,}")),
     ("pem_private_key", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
     ("aws_access_key", re.compile(r"AKIA[0-9A-Z]{16}")),
-    ("npm_token", re.compile(r"npm_[A-Za-z0-9]{30,}")),
+    ("npm_token", re.compile(r"npm_[A-Za-z0-9_]{20,}")),
 )
 _MAX_TEXT_SCAN_BYTES = 10 * 1024 * 1024
-
-
-@dataclass(frozen=True)
-class SafetyFinding:
-    """Working-tree risk finding (never stores secret values)."""
-
-    path: str
-    reason: str
 
 
 def ensure_writable(safety: SafetyConfig, operation: str) -> None:
@@ -86,7 +84,9 @@ def _non_empty_nul_entries(raw: str) -> list[str]:
 
 
 def _changed_paths(repo: Path) -> list[str]:
-    res = run_git_checked(["status", "--porcelain=v1", "-z"], GitRunOptions(cwd=repo))
+    res = run_git_checked(
+        ["status", "--porcelain=v1", "-z", "-uall"], GitRunOptions(cwd=repo)
+    )
     it = iter(_non_empty_nul_entries(res.stdout))
     paths: list[str] = []
     for entry in it:
@@ -104,10 +104,6 @@ def matches_secret_glob(rel_path: str, globs: tuple[str, ...]) -> bool:
     return any(
         fnmatch.fnmatch(rel_path, pat) or fnmatch.fnmatch(name, pat) for pat in globs
     )
-
-
-def _matches_secret_glob(rel_path: str, globs: tuple[str, ...]) -> bool:
-    return matches_secret_glob(rel_path, globs)
 
 
 def _decode_scannable_text(raw: bytes) -> str | None:
@@ -151,67 +147,42 @@ def _match_content_secret(text: str) -> str | None:
     return None
 
 
+def _scan_bytes_secret(raw: bytes) -> str | None:
+    text = _decode_scannable_text(raw[:_MAX_TEXT_SCAN_BYTES])
+    return _match_content_secret(text) if text is not None else None
+
+
 def scan_file_content(file_path: Path) -> str | None:
     """Open file with O_NOFOLLOW and scan bounded text for secret patterns."""
     raw, err = _read_regular_nofollow_bytes(file_path)
     if err is not None or raw is None:
         return err
-    text = _decode_scannable_text(raw)
-    return _match_content_secret(text) if text is not None else None
+    return _scan_bytes_secret(raw)
 
 
 def _scan_file_content(file_path: Path) -> str | None:
     return scan_file_content(file_path)
 
 
-def _secret_findings_for_file(
-    full: Path, rel_path: str, safety: SafetyConfig
-) -> list[SafetyFinding]:
-    if not safety.block_secret_files:
-        return []
-    hits: list[SafetyFinding] = []
-    if _matches_secret_glob(rel_path, safety.secret_path_globs):
-        hits.append(SafetyFinding(path=rel_path, reason="secret_path_glob"))
-    secret_hit = _scan_file_content(full)
-    if secret_hit:
-        hits.append(SafetyFinding(path=rel_path, reason=f"secret_pattern:{secret_hit}"))
-    return hits
-
-
-def _inspect_single_path(
-    repo: Path, rel_path: str, safety: SafetyConfig
-) -> list[SafetyFinding]:
-    full = repo / rel_path
-    if not full.is_file():
-        return []
-    findings = _secret_findings_for_file(full, rel_path, safety)
-    max_bytes = safety.max_file_size_mb * 1024 * 1024
-    if full.stat().st_size > max_bytes:
-        findings.append(
-            SafetyFinding(
-                path=rel_path,
-                reason=f"exceeds_max_file_size_mb({safety.max_file_size_mb})",
-            )
-        )
-    return findings
-
-
-def _staged_paths(repo: Path) -> list[str]:
-    res = run_git_checked(
-        ["diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"],
-        GitRunOptions(cwd=repo),
-    )
-    return [item for item in res.stdout.split("\0") if item]
+_SCAN_HOOKS = ScanHooks(
+    matches_glob=matches_secret_glob,
+    scan_file=scan_file_content,
+    scan_bytes=_scan_bytes_secret,
+)
 
 
 def scan_working_tree(
     repo: Path, safety: SafetyConfig, *, staged_only: bool = False
 ) -> list[SafetyFinding]:
-    """Scan modified/untracked or staged-only files for risks (REQ-017)."""
-    targets = _staged_paths(repo) if staged_only else _changed_paths(repo)
-    findings: list[SafetyFinding] = []
-    for rel_path in targets:
-        findings.extend(_inspect_single_path(repo, rel_path, safety))
+    """Scan modified/untracked or staged index entries for risks (REQ-017)."""
+    if staged_only:
+        findings: list[SafetyFinding] = []
+        for rel_path in staged_paths(repo):
+            findings.extend(inspect_staged_path(repo, rel_path, safety, _SCAN_HOOKS))
+        return findings
+    findings = []
+    for rel_path in _changed_paths(repo):
+        findings.extend(inspect_working_path(repo, rel_path, safety, _SCAN_HOOKS))
     return findings
 
 

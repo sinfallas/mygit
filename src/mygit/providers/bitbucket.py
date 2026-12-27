@@ -18,6 +18,7 @@ from mygit.http_client import (
     validate_same_origin,
 )
 from mygit.providers.base import ProviderClient, RepoInfo
+from mygit.version import __version__
 
 __all__ = ["BitbucketProvider", "normalize_bitbucket_slug"]
 
@@ -27,7 +28,7 @@ _BB_SLUG_BAD_RE = re.compile(r"[^a-z0-9._-]+")
 
 def normalize_bitbucket_slug(name: str) -> str:
     """Normalize repository name to a valid Bitbucket Cloud slug (REQ-032)."""
-    cleaned = _BB_SLUG_BAD_RE.sub("-", name.strip().lower()).strip("-")
+    cleaned = _BB_SLUG_BAD_RE.sub("-", name.strip().lower()).strip("-.")
     return cleaned if cleaned else "repo"
 
 
@@ -79,7 +80,7 @@ class BitbucketProvider(ProviderClient):
     def _build_auth(self, token: str) -> tuple[dict[str, str], tuple[str, ...]]:
         base_headers = {
             "Accept": "application/json",
-            "User-Agent": "mygit/2.2",
+            "User-Agent": f"mygit/{__version__}",
         }
         if self.config.auth_username:
             raw_creds = f"{self.config.auth_username}:{token}".encode()
@@ -106,6 +107,7 @@ class BitbucketProvider(ProviderClient):
                 timeout_sec=self.timeout_sec,
                 verify_tls=self.config.verify_tls,
                 allow_insecure_http=self.config.allow_insecure_http,
+                allow_private_network=self.config.allow_private_network,
                 secrets=secrets,
             )
         )
@@ -196,6 +198,8 @@ class BitbucketProvider(ProviderClient):
             "description": description,
             "name": name,
         }
+        if self.config.project_key:
+            payload["project"] = {"key": self.config.project_key}
         data = self._request_json(
             "POST",
             f"{self._api_base}/repositories/{workspace}/{slug}",

@@ -8,7 +8,7 @@ from typing import Any
 
 from mygit.config import SafetyConfig
 from mygit.errors import ConfigError, ExitCode
-from mygit.fs_safety import atomic_write_text
+from mygit.fs_safety import atomic_write_text, read_regular_nofollow
 from mygit.safety import ensure_writable
 
 AGENT_MARKER_START = "<!-- MYGIT_AGENT_START -->"
@@ -70,8 +70,11 @@ def _marker_span(text: str) -> tuple[int, int] | None:
 
 def _check_file(path: Path, fmt: str) -> dict[str, Any]:
     present = False
-    if path.is_file():
-        present = _marker_span(path.read_text(encoding="utf-8")) is not None
+    try:
+        raw, _ = read_regular_nofollow(path)
+        present = _marker_span(raw) is not None
+    except OSError:
+        present = False
     exit_code = int(ExitCode.OK) if present else int(ExitCode.PARTIAL_FAILURE)
     return {
         "format": fmt,
@@ -95,13 +98,18 @@ def _merge_snippet(existing: str, snippet: str) -> tuple[str, str]:
 
 
 def _write_snippet_file(path: Path, snippet: str) -> str:
-    if not path.exists():
+    if not path.exists() and not path.is_symlink():
         atomic_write_text(path, f"{snippet}\n", mode=0o644)
         return "created"
-    existing = path.read_text(encoding="utf-8")
+    try:
+        existing, mode = read_regular_nofollow(path)
+    except OSError as exc:
+        raise ConfigError(
+            f"Refusing to write agent snippet to non-regular or symlink path: {path}"
+        ) from exc
     merged, status = _merge_snippet(existing, snippet)
     if status != "unchanged":
-        atomic_write_text(path, merged, mode=0o644)
+        atomic_write_text(path, merged, mode=mode)
     return status
 
 

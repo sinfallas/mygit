@@ -7,9 +7,15 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from mygit.errors import ConfigError, ExitCode, MyGitError
+from mygit.errors import ExitCode, MyGitError
 from mygit.fs_safety import validate_workers
-from mygit.git_runner import GitRunOptions, is_git_repo, run_git, run_git_checked
+from mygit.git_runner import (
+    GitRunOptions,
+    is_git_repo,
+    require_git_repo_root,
+    run_git,
+    run_git_checked,
+)
 
 
 def _matching_remote_ref(raw_ref: str, branch: str) -> str:
@@ -80,21 +86,20 @@ def run_refresh_single(
     repo: Path, *, dry_run: bool = False, timeout_sec: int = 300
 ) -> dict[str, Any]:
     """Run fetch --all --tags --prune followed by pull --rebase --autostash (REQ-004)."""
-    if not is_git_repo(repo):
-        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
+    root = require_git_repo_root(repo, timeout_sec=timeout_sec)
     if dry_run:
         return {
-            "repo": str(repo.resolve()),
+            "repo": str(root),
             "status": "would_refresh",
             "exit_code": int(ExitCode.OK),
         }
-    opts = GitRunOptions(cwd=repo, timeout_sec=timeout_sec)
+    opts = GitRunOptions(cwd=root, timeout_sec=timeout_sec)
     run_git_checked(["fetch", "--all", "--tags", "--prune"], opts)
     ensure_refresh_upstream(opts)
     run_git_checked(["pull", "--rebase", "--autostash"], opts)
     status_res = run_git_checked(["status", "-s"], opts)
     return {
-        "repo": str(repo.resolve()),
+        "repo": str(root),
         "status": "ok",
         "short_status": status_res.stdout.splitlines(),
         "exit_code": int(ExitCode.OK),
@@ -157,9 +162,8 @@ def run_batch_subdirs(
     workers: int = 1,
 ) -> dict[str, Any]:
     """Iterate Git subdirectories isolating per-repo failures (REQ-004, REQ-026)."""
-    if workers < 1:
-        raise ConfigError("workers must be >= 1.")
-    pairs = _exec_batch_children(_list_child_dirs(parent), handler, workers)
+    bounded = validate_workers(workers)
+    pairs = _exec_batch_children(_list_child_dirs(parent), handler, bounded)
     entries, failed = _tally_batch_pairs(pairs)
     code = ExitCode.PARTIAL_FAILURE if failed else ExitCode.OK
     return {

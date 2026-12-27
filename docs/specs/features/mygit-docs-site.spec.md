@@ -4,7 +4,7 @@
 - **Status:** APPROVED
 - **Origin:** FORWARD
 - **Scope:** `README.md`, `pyproject.toml`, `debian/control`, `src/mygit/cli_parser.py`, `src/mygit/doctor.py`, `src/mygit/agent_init.py`, `Makefile`, `TESTING.md`, `.env.example`, `.gitignore`, `tests/unit/test_docs_site.unit.py`, `tests/bats/scripts.bats`
-- **Updated:** 2026-12-20
+- **Updated:** 2026-12-27
 
 ## 1. Requirements (EARS)
 
@@ -17,7 +17,7 @@
 ## 2. Out of Scope (Anti-YAGNI)
 
 - Duplicating Zensical site configuration, Cloudflare Pages deployment scripts, or Markdown docs copies inside `sinfallas/mygit`.
-- GitHub Actions workflows or cloud CI/CD pipelines (all QA remains strictly local via ephemeral Docker).
+- Cloud Pages deployment workflows inside `sinfallas/mygit` (documentation hosting and deployment live in `tecno-consultores/docs-11x`).
 - External runtime dependencies (`dependencies = []` remains pure Python 3.11+ stdlib).
 
 ## 3. Conformance Matrix

@@ -3,8 +3,8 @@
   "metadata": [
     {
       "qa-11x": {
-        "standard": "QA-11X v3.24",
-        "version": "2.5.2",
+        "standard": "QA-11X v3.27",
+        "version": "2.6.0",
         "project": "mygit",
         "tier": "enterprise",
         "owner": "Tecno Consultores"
@@ -13,49 +13,49 @@
   ],
   "unique-id": "mygit-enterprise-architecture",
   "name": "mygit CLI Enterprise Architecture (FINOS CALM)",
-  "description": "Zero-dependency Python stdlib Git automation, multi-remote mirroring, worktree, and AI-agent guardrail CLI.",
+  "description": "Zero-dependency Python 3.11+ stdlib POSIX CLI for daily Git automation, multi-forge mirroring, SemVer releases, parallel worktrees, and AI-agent guardrails.",
   "nodes": [
     {
       "unique-id": "mygit-cli",
       "node-type": "service",
       "name": "mygit CLI Dispatcher (src/mygit/cli.py)",
-      "description": "Stdlib CLI parser supporting Dual-UX (--json / --quiet), non-TTY fail-fast confirmation, and MYGIT_READ_ONLY=1 enforcement."
+      "description": "Stdlib CLI parser supporting Dual-UX (--json / --quiet-ok), fail-closed TOML config loading with doctor/init recovery, non-TTY fail-fast confirmation, and MYGIT_READ_ONLY=1 enforcement."
     },
     {
       "unique-id": "mygit-safety-guard",
       "node-type": "service",
-      "name": "Safety & Secret Content Guard (safety.py / worktree_ops.py)",
-      "description": "Atomic O_NOFOLLOW secret scanner blocking credentials, PEM keys, npm tokens, symlinks, and protected-branch mutations."
+      "name": "Safety & Secret Content Guard (safety.py / safety_staged.py / worktree_ops.py)",
+      "description": "Recursive (-uall) working-tree and real staged index (git cat-file) secret scanner with O_NOFOLLOW verification, safe in-repo symlink handling, pre-resolve symlink rejection in worktree seeding, and protected-branch guardrails."
     },
     {
       "unique-id": "mygit-git-runner",
       "node-type": "service",
       "name": "Hardened Git Subprocess Runner (git_runner.py)",
-      "description": "Subprocess executor enforcing protocol.ext.allow=never, core.fsmonitor=false, core.hooksPath=/dev/null, and sanitized SSH BatchMode."
+      "description": "Subprocess executor unconditionally enforcing protocol.ext.allow=never, core.fsmonitor=false, and sanitized core.sshCommand (TTY and non-TTY), with trust-tiered core.hooksPath=/dev/null on untrusted/read-only/mirror operations."
     },
     {
       "unique-id": "mygit-http-client",
       "node-type": "service",
       "name": "Pinned-IP Anti-SSRF HTTP(S) Client (http_client.py / notifications.py)",
-      "description": "Stdlib HTTPS client with pre-DNS resolution, global-only IP verification (unwrapping ipv4_mapped), IP-pinned TLS SNI sockets, and same-origin pagination."
+      "description": "Stdlib HTTPS client with pre-DNS resolution, IPv4-mapped IPv6 unwrapping, explicit allow_private_network opt-in with unconditional cloud metadata blocks, IP-pinned TLS SNI sockets, <=3 same-origin redirects, and readable text/plain ntfy support."
     },
     {
       "unique-id": "mygit-local-git",
       "node-type": "database",
       "name": "Local Git Repositories & Worktrees",
-      "description": "Local working trees, bare repositories, and 0600 TOML configuration files (~/.config/mygit/config.toml)."
+      "description": "Local working trees, linked worktrees, bare mirror caches, and 0600 TOML configuration files (~/.config/mygit/config.toml)."
     },
     {
       "unique-id": "mygit-remote-forges",
       "node-type": "system",
       "name": "Remote Git Forges & Webhook Targets",
-      "description": "GitHub, GitLab, Bitbucket, Forgejo APIs and optional post-mirror notification endpoints accessed over HTTPS."
+      "description": "GitHub, GitLab, Bitbucket, Forgejo/Codeberg APIs and optional post-mirror notification endpoints accessed over HTTPS."
     }
   ],
   "relationships": [
     {
       "unique-id": "rel-cli-to-safety",
-      "description": "CLI enforces read-only, protected branch, and secret content guardrails before mutating operations.",
+      "description": "CLI enforces read-only, protected branch, staged index, and secret content guardrails before mutating operations.",
       "relationship-type": {
         "connects": {
           "source": { "node": "mygit-cli" },
@@ -65,7 +65,7 @@
     },
     {
       "unique-id": "rel-cli-to-git-runner",
-      "description": "CLI dispatches hardened Git invocations with stripped sensitive environment variables.",
+      "description": "CLI dispatches hardened Git invocations with stripped sensitive environment variables and propagated git_timeout_sec.",
       "relationship-type": {
         "connects": {
           "source": { "node": "mygit-cli" },
@@ -75,7 +75,7 @@
     },
     {
       "unique-id": "rel-cli-to-http",
-      "description": "Mirroring and notification workflows use the pre-DNS pinned-IP HTTPS client.",
+      "description": "Mirroring, upgrade, and notification workflows use the pre-DNS pinned-IP HTTPS client.",
       "relationship-type": {
         "connects": {
           "source": { "node": "mygit-cli" },
@@ -85,7 +85,7 @@
     },
     {
       "unique-id": "rel-git-runner-to-local",
-      "description": "Hardened Git runner inspects or updates local repositories and worktrees.",
+      "description": "Hardened Git runner inspects or updates local repositories and linked worktrees.",
       "relationship-type": {
         "connects": {
           "source": { "node": "mygit-git-runner" },
@@ -95,7 +95,7 @@
     },
     {
       "unique-id": "rel-http-to-forges",
-      "description": "Pinned-IP HTTPS requests to GitHub, GitLab, Bitbucket, Forgejo, and webhooks.",
+      "description": "Pinned-IP HTTPS requests to GitHub, GitLab, Bitbucket, Forgejo, PyPI, and webhooks.",
       "relationship-type": {
         "connects": {
           "source": { "node": "mygit-http-client" },
@@ -106,7 +106,7 @@
   ],
   "controls": {
     "rule-zero-ephemeral-docker": {
-      "description": "All linters, tests, BATS+kcov, mutmut, and Trivy scans execute in non-root ephemeral offline Docker containers (QA_MAX_CONCURRENT_CONTAINERS=1).",
+      "description": "All linters, tests, BATS+kcov (>=75%), 9-module mutmut (>=80% MSI), and Trivy scans execute in non-root ephemeral offline Docker containers (QA_MAX_CONCURRENT_CONTAINERS=1).",
       "nodes": ["mygit-cli", "mygit-safety-guard", "mygit-git-runner", "mygit-http-client"],
       "relationships": ["rel-cli-to-safety", "rel-cli-to-git-runner"],
       "requirements": [
@@ -121,7 +121,7 @@
       ]
     },
     "anti-ssrf-pre-dns-pinning": {
-      "description": "Pre-DNS socket.getaddrinfo validation rejecting non-global IPs (including metadata and ipv4_mapped) with IP-pinned HTTPS SNI connections.",
+      "description": "Pre-DNS socket.getaddrinfo validation rejecting non-global IPs by default, supporting explicit allow_private_network for RFC1918/CGNAT/ULA while always blocking cloud metadata, with IP-pinned HTTPS SNI connections and <=3 same-origin redirects.",
       "nodes": ["mygit-http-client", "mygit-remote-forges"],
       "relationships": ["rel-cli-to-http", "rel-http-to-forges"],
       "requirements": [
@@ -129,14 +129,14 @@
           "requirement-url": "https://calm.finos.org/release/1.2/meta/control-requirement.json",
           "config": {
             "control-id": "STIG-SSRF-PRE-DNS",
-            "name": "Pre-DNS Anti-SSRF & IP Pinning",
+            "name": "Pre-DNS Anti-SSRF, IP Pinning & Same-Origin Redirects",
             "description": "Prevent DNS rebinding and cloud metadata exfiltration across providers and notifications."
           }
         }
       ]
     },
     "git-guardrail-and-secret-nofollow": {
-      "description": "Enforce MYGIT_READ_ONLY=1, protected branch blocks, core.hooksPath=/dev/null, protocol.ext.allow=never, and O_NOFOLLOW secret content scanning on worktree seeding.",
+      "description": "Enforce MYGIT_READ_ONLY=1, protected branch blocks, trust-tiered core.hooksPath=/dev/null, unconditional core.sshCommand, protocol.ext.allow=never, real staged index cat-file scanning, and O_NOFOLLOW secret content scanning on worktree seeding.",
       "nodes": ["mygit-safety-guard", "mygit-git-runner", "mygit-local-git"],
       "relationships": ["rel-cli-to-safety", "rel-git-runner-to-local"],
       "requirements": [
@@ -145,7 +145,7 @@
           "config": {
             "control-id": "QA-GIT-GATE-01",
             "name": "Git Hardening & Atomic Secret Guard",
-            "description": "Block arbitrary hook/SSH execution from untrusted repos and prevent symlink/secret leaks."
+            "description": "Block arbitrary hook/SSH execution from untrusted repos and prevent staged/symlink secret leaks."
           }
         }
       ]

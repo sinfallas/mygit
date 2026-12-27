@@ -262,11 +262,9 @@ def test_req_037_release_notes_grouping_and_budget(tmp_path: Path) -> None:
     )
     assert len(encoded) <= 280
 
-    # Invalid range degrades cleanly to empty commits
-    bad_range = collect_release_notes(
-        repo, ReleaseNotesOptions(from_ref="nonexistent-tag")
-    )
-    assert bad_range["total_commits"] == 0
+    # Invalid range fails closed with ConfigError (exit 2)
+    with pytest.raises(ConfigError, match="Invalid release notes git range"):
+        collect_release_notes(repo, ReleaseNotesOptions(from_ref="nonexistent-tag"))
 
     # Record parser handles empty and malformed chunks cleanly
     assert _parse_log_records("\x1e bad-without-sep \x1eabc\x1fsub\x1fbody\x1e") == [

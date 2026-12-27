@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -32,10 +33,11 @@ from mygit.cli_v22 import (
     handle_timer,
     handle_workspace,
 )
-from mygit.config import AppConfig, load_config
+from mygit.config import AppConfig, SafetyConfig, default_config_path, load_config
 from mygit.context import ContextOptions, collect_capabilities, collect_repo_context
 from mygit.doctor import init_config_file, run_doctor
 from mygit.errors import ConfigError, ExitCode, MyGitError
+from mygit.fs_safety import TRUTHY_ENV
 from mygit.human_views import (
     format_context_human,
     format_diff_summary_human,
@@ -141,7 +143,9 @@ def _handle_meta(
         )
     if cmd == "context":
         ctx_opts = ContextOptions(
-            recent=int(args.recent), with_diff_stat=bool(args.with_diff_stat)
+            recent=int(args.recent),
+            with_diff_stat=bool(args.with_diff_stat),
+            timeout_sec=config.defaults.git_timeout_sec,
         )
         data = collect_repo_context(cwd, ctx_opts)
         return CommandOutcome(
@@ -160,8 +164,8 @@ def _handle_meta(
 def _handle_ai_views(
     args: argparse.Namespace, config: AppConfig, cwd: Path
 ) -> CommandOutcome:
-    _ = config
     cmd = str(args.command)
+    timeout = config.defaults.git_timeout_sec
     if cmd == "diff-summary":
         data = collect_diff_summary(
             cwd,
@@ -172,6 +176,7 @@ def _handle_ai_views(
                 include_lockfiles=bool(args.include_lockfiles),
                 stat_only=bool(args.stat_only),
                 max_hunks=int(args.max_hunks),
+                timeout_sec=timeout,
             ),
         )
         return CommandOutcome(
@@ -183,6 +188,7 @@ def _handle_ai_views(
             limit=int(args.limit),
             since=args.since,
             max_bytes=int(args.max_bytes),
+            timeout_sec=timeout,
         ),
     )
     return CommandOutcome(
@@ -270,17 +276,39 @@ _DISPATCH: dict[str, HandlerFn] = {
 }
 
 
-def _dispatch_parsed(args: argparse.Namespace, cwd: Path) -> CommandOutcome:
+def _fallback_config(config_path: Path | None) -> AppConfig:
+    ro = os.environ.get("MYGIT_READ_ONLY", "").strip().lower() in TRUTHY_ENV
+    cfg_path = (config_path or default_config_path()).expanduser()
+    return AppConfig(config_path=cfg_path, safety=SafetyConfig(read_only=ro))
+
+
+def _load_cli_config(args: argparse.Namespace) -> AppConfig:
+    cmd = str(args.command)
     try:
-        config = load_config(args.config, require_exists=False)
+        return load_config(args.config, require_exists=False)
+    except ConfigError:
+        if cmd in {"doctor", "init"}:
+            return _fallback_config(args.config)
+        raise
+
+
+def _dispatch_parsed(
+    args: argparse.Namespace, cwd: Path
+) -> tuple[CommandOutcome, bool]:
+    read_only = False
+    try:
+        config = _load_cli_config(args)
+        read_only = config.safety.read_only
         handler = _DISPATCH[str(args.command)]
-        return handler(args, config, cwd)
+        return handler(args, config, cwd), read_only
     except MyGitError as exc:
-        return outcome_from_error(str(args.command), exc)
+        return outcome_from_error(str(args.command), exc), read_only
 
 
-def _maybe_emit_update_notice(command: str, *, as_json: bool) -> None:
-    if not should_check_updates(as_json=as_json, command=command):
+def _maybe_emit_update_notice(
+    command: str, *, as_json: bool, read_only: bool = False
+) -> None:
+    if not should_check_updates(as_json=as_json, command=command, read_only=read_only):
         return
     notice = maybe_get_update_notice()
     if notice:
@@ -299,14 +327,14 @@ def run_cli(argv: Sequence[str] | None = None, *, cwd: Path | None = None) -> in
     if not args.command:
         parser.print_help()
         return int(ExitCode.OK)
-    outcome = _dispatch_parsed(args, cwd or Path.cwd())
+    outcome, read_only = _dispatch_parsed(args, cwd or Path.cwd())
     as_json = bool(getattr(args, "json", False))
     emit_opts = EmitOptions(
         as_json=as_json,
         pretty=bool(getattr(args, "pretty", False)),
     )
     code = emit_outcome(outcome, emit_opts)
-    _maybe_emit_update_notice(str(args.command), as_json=as_json)
+    _maybe_emit_update_notice(str(args.command), as_json=as_json, read_only=read_only)
     return code
 
 

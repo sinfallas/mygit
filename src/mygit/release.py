@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import shlex
+import stat
 import subprocess  # nosec B404
 import tempfile
 from collections.abc import Callable
@@ -11,12 +13,13 @@ from pathlib import Path
 from typing import Any
 
 from mygit.config import DEFAULT_RELEASE_BASE_BRANCHES, SafetyConfig
-from mygit.daily import wt_create
+from mygit.daily import WorktreeCreateOptions, create_worktree
 from mygit.errors import ConfigError, ExitCode, GuardrailError, MyGitError
+from mygit.fs_safety import strip_sensitive_env
 from mygit.git_runner import (
     GitRunOptions,
-    is_git_repo,
     is_interactive,
+    require_git_repo_root,
     run_git,
     run_git_checked,
 )
@@ -48,6 +51,7 @@ class ReleasePlanOptions:
     base_branches: tuple[str, ...] = DEFAULT_RELEASE_BASE_BRANCHES
     remote: str = "origin"
     tag_prefix: str = "v"
+    timeout_sec: int = 300
 
 
 @dataclass(frozen=True)
@@ -62,6 +66,7 @@ class ReleaseStartOptions:
     base_branches: tuple[str, ...] = DEFAULT_RELEASE_BASE_BRANCHES
     remote: str = "origin"
     tag_prefix: str = "v"
+    timeout_sec: int = 300
 
 
 @dataclass(frozen=True)
@@ -95,34 +100,42 @@ class _ReleaseTarget:
     tag: str
 
 
-def _require_clean_repo(repo: Path) -> None:
-    if not is_git_repo(repo):
-        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
-    status = run_git_checked(["status", "--porcelain=v1"], GitRunOptions(cwd=repo))
+def _require_clean_repo(repo: Path, *, timeout_sec: int = 300) -> Path:
+    root = require_git_repo_root(repo, timeout_sec=timeout_sec)
+    status = run_git_checked(
+        ["status", "--porcelain=v1"], GitRunOptions(cwd=root, timeout_sec=timeout_sec)
+    )
     if status.stdout.strip():
         raise ConfigError(
             "Working tree has uncommitted or untracked changes.",
             hint="Commit, stash, or discard local changes before running release commands.",
         )
+    return root
 
 
-def _current_branch(repo: Path) -> str:
-    res = run_git(["branch", "--show-current"], GitRunOptions(cwd=repo))
+def _current_branch(repo: Path, *, timeout_sec: int = 300) -> str:
+    res = run_git(
+        ["branch", "--show-current"], GitRunOptions(cwd=repo, timeout_sec=timeout_sec)
+    )
     return res.stdout.strip()
 
 
-def _has_remote(repo: Path, remote: str) -> bool:
-    res = run_git(["remote", "get-url", remote], GitRunOptions(cwd=repo))
+def _has_remote(repo: Path, remote: str, *, timeout_sec: int = 300) -> bool:
+    res = run_git(
+        ["remote", "get-url", "--", remote],
+        GitRunOptions(cwd=repo, timeout_sec=timeout_sec),
+    )
     return res.returncode == 0
 
 
-def _sync_remote_refs(repo: Path, remote: str, *, no_fetch: bool) -> list[str]:
-    if no_fetch or not _has_remote(repo, remote):
+def _sync_remote_refs(
+    repo: Path, remote: str, *, no_fetch: bool, timeout_sec: int = 300
+) -> list[str]:
+    if no_fetch or not _has_remote(repo, remote, timeout_sec=timeout_sec):
         return []
-    prune_res = run_git(
-        ["fetch", "--quiet", "--prune", remote], GitRunOptions(cwd=repo)
-    )
-    tags_res = run_git(["fetch", "--quiet", "--tags", remote], GitRunOptions(cwd=repo))
+    opts = GitRunOptions(cwd=repo, timeout_sec=timeout_sec)
+    prune_res = run_git(["fetch", "--quiet", "--prune", "--", remote], opts)
+    tags_res = run_git(["fetch", "--quiet", "--tags", "--", remote], opts)
     if prune_res.returncode != 0 or tags_res.returncode != 0:
         return [f"Could not fetch from '{remote}'; using local refs."]
     return []
@@ -147,8 +160,10 @@ def _ancestor_warnings(repo: Path, from_tag: str | None, base_branch: str) -> li
     return []
 
 
-def _require_allowed_base(repo: Path, base_branches: tuple[str, ...]) -> str:
-    branch = _current_branch(repo)
+def _require_allowed_base(
+    repo: Path, base_branches: tuple[str, ...], *, timeout_sec: int = 300
+) -> str:
+    branch = _current_branch(repo, timeout_sec=timeout_sec)
     if branch not in base_branches:
         label = branch if branch else "detached HEAD"
         allowed = ", ".join(base_branches)
@@ -172,12 +187,19 @@ def _attach_optional_lists(
 def plan_release(repo: Path, options: ReleasePlanOptions) -> dict[str, Any]:
     """Compute collision-free next SemVer tag and branch name read-only (REQ-036)."""
     bump_kind, branch_prefix = resolve_release_spec(options.release_type)
-    _require_clean_repo(repo)
-    base_branch = _require_allowed_base(repo, options.base_branches)
-    warnings = _sync_remote_refs(repo, options.remote, no_fetch=options.no_fetch)
-    from_ver, from_tag = _latest_semver(repo, options.tag_prefix)
-    warnings.extend(_ancestor_warnings(repo, from_tag, base_branch))
-    reserved = list_reserved_versions(repo, options.tag_prefix)
+    root = _require_clean_repo(repo, timeout_sec=options.timeout_sec)
+    base_branch = _require_allowed_base(
+        root, options.base_branches, timeout_sec=options.timeout_sec
+    )
+    warnings = _sync_remote_refs(
+        root,
+        options.remote,
+        no_fetch=options.no_fetch,
+        timeout_sec=options.timeout_sec,
+    )
+    from_ver, from_tag = _latest_semver(root, options.tag_prefix)
+    warnings.extend(_ancestor_warnings(root, from_tag, base_branch))
+    reserved = list_reserved_versions(root, options.tag_prefix)
     next_ver, skipped = find_next_available_version(
         from_ver, bump_kind, options.step, reserved
     )
@@ -201,21 +223,36 @@ def plan_release(repo: Path, options: ReleasePlanOptions) -> dict[str, Any]:
     return _attach_optional_lists(payload, skipped_tags, warnings)
 
 
-def _create_release_branch(repo: Path, plan: dict[str, Any], *, worktree: bool) -> str:
+def _create_release_branch(
+    repo: Path, plan: dict[str, Any], *, worktree: bool, timeout_sec: int = 300
+) -> str:
     branch = str(plan["new_branch"])
+    opts = GitRunOptions(cwd=repo, timeout_sec=timeout_sec)
     if worktree:
-        created = wt_create(repo, branch)
+        created = create_worktree(
+            repo, branch, WorktreeCreateOptions(timeout_sec=timeout_sec)
+        )
         target_path = str(created["path"])
     else:
-        run_git_checked(["checkout", "-b", branch], GitRunOptions(cwd=repo))
+        run_git_checked(["checkout", "-b", branch], opts)
         target_path = str(repo.resolve())
     run_git_checked(
-        ["config", f"branch.{branch}.mygit-release-base", str(plan["base_branch"])],
-        GitRunOptions(cwd=repo),
+        [
+            "config",
+            "--",
+            f"branch.{branch}.mygit-release-base",
+            str(plan["base_branch"]),
+        ],
+        opts,
     )
     run_git_checked(
-        ["config", f"branch.{branch}.mygit-release-type", str(plan["release_type"])],
-        GitRunOptions(cwd=repo),
+        [
+            "config",
+            "--",
+            f"branch.{branch}.mygit-release-type",
+            str(plan["release_type"]),
+        ],
+        opts,
     )
     return target_path
 
@@ -226,8 +263,9 @@ def start_release(
     """Create a SemVer release branch (or worktree) and persist metadata (REQ-036)."""
     if not options.dry_run:
         ensure_writable(safety, "release start")
+    root = require_git_repo_root(repo, timeout_sec=options.timeout_sec)
     plan = plan_release(
-        repo,
+        root,
         ReleasePlanOptions(
             release_type=options.release_type,
             step=options.step,
@@ -235,11 +273,14 @@ def start_release(
             base_branches=options.base_branches,
             remote=options.remote,
             tag_prefix=options.tag_prefix,
+            timeout_sec=options.timeout_sec,
         ),
     )
     if options.dry_run:
         return {**plan, "worktree": options.worktree, "status": "would_start"}
-    target_path = _create_release_branch(repo, plan, worktree=options.worktree)
+    target_path = _create_release_branch(
+        root, plan, worktree=options.worktree, timeout_sec=options.timeout_sec
+    )
     return {
         **plan,
         "worktree": options.worktree,
@@ -270,13 +311,26 @@ def _build_default_tag_notes(
 _MAX_NOTES_FILE_BYTES = 1024 * 1024
 
 
-def _read_notes_file(path: Path) -> str:
-    target = path.expanduser()
+def _open_notes_nofollow(target: Path) -> bytes:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    fd = -1
     try:
-        with target.open("rb") as handle:
-            raw = handle.read(_MAX_NOTES_FILE_BYTES + 1)
+        fd = os.open(str(target), flags)
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ConfigError(f"Notes file must be a regular file: '{target}'.")
+        with os.fdopen(fd, "rb") as handle:
+            fd = -1
+            return handle.read(_MAX_NOTES_FILE_BYTES + 1)
     except OSError as exc:
         raise ConfigError(f"Could not read notes file '{target}': {exc}") from exc
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
+def _read_notes_file(path: Path) -> str:
+    target = path.expanduser()
+    raw = _open_notes_nofollow(target)
     if len(raw) > _MAX_NOTES_FILE_BYTES:
         raise ConfigError(
             f"Notes file '{target}' exceeds {_MAX_NOTES_FILE_BYTES} bytes."
@@ -298,6 +352,7 @@ def _compose_tag_notes(
             to_ref="HEAD",
             max_bytes=options.max_bytes,
             tag_prefix=options.tag_prefix,
+            timeout_sec=options.timeout_sec,
         ),
     )
     header = _build_default_tag_notes(repo, target, base_tag)
@@ -311,11 +366,15 @@ def _invoke_git_editor(repo: Path, notes_path: Path) -> None:
     cmd = shlex.split(editor_res.stdout.strip())
     if not cmd:
         raise ConfigError("GIT_EDITOR resolved to an empty command.")
-    completed = subprocess.run(  # noqa: S603  # nosec B603
-        [*cmd, str(notes_path)],
-        cwd=str(repo),
-        check=False,
-    )
+    try:
+        completed = subprocess.run(  # noqa: S603  # nosec B603
+            [*cmd, str(notes_path)],
+            cwd=str(repo),
+            env=strip_sensitive_env(),
+            check=False,
+        )
+    except OSError as exc:
+        raise MyGitError(f"Could not launch GIT_EDITOR '{cmd[0]}': {exc}") from exc
     if completed.returncode != 0:
         raise MyGitError(f"Editor exited with code {completed.returncode}.")
 
@@ -354,15 +413,19 @@ def _apply_tag_with_runtime(
         flag = "-s" if options.sign else "-a"
         run_git_checked(
             ["tag", flag, target.tag, "--cleanup=verbatim", "-F", str(tmp_path)],
-            GitRunOptions(cwd=repo, timeout_sec=options.timeout_sec),
+            GitRunOptions(
+                cwd=repo, timeout_sec=options.timeout_sec, allow_repo_hooks=True
+            ),
         )
         return final_notes
     finally:
         tmp_path.unlink(missing_ok=True)
 
 
-def _resolve_release_target(repo: Path, tag_prefix: str) -> _ReleaseTarget:
-    branch = _current_branch(repo)
+def _resolve_release_target(
+    repo: Path, tag_prefix: str, *, timeout_sec: int = 300
+) -> _ReleaseTarget:
+    branch = _current_branch(repo, timeout_sec=timeout_sec)
     parsed = parse_release_branch(branch, tag_prefix)
     if parsed is None:
         label = branch if branch else "detached HEAD"
@@ -409,7 +472,7 @@ def _tag_payload(
 def _push_release_refs(
     repo: Path, remote: str, target: _ReleaseTarget, *, timeout_sec: int = 300
 ) -> None:
-    opts = GitRunOptions(cwd=repo, timeout_sec=timeout_sec)
+    opts = GitRunOptions(cwd=repo, timeout_sec=timeout_sec, allow_repo_hooks=True)
     run_git_checked(["push", "-u", "--", remote, target.branch], opts)
     run_git_checked(["push", "--", remote, target.tag], opts)
 
@@ -447,17 +510,24 @@ def create_release_tag(
     """Create an annotated or GPG-signed release tag on a release branch (REQ-037, REQ-040)."""
     if not options.dry_run:
         ensure_writable(safety, "release tag")
-    _require_clean_repo(repo)
-    target = _resolve_release_target(repo, options.tag_prefix)
-    warnings = _sync_remote_refs(repo, options.remote, no_fetch=options.no_fetch)
-    _ensure_tag_absent(repo, target.tag, timeout_sec=options.timeout_sec)
-    base_tag, notes = _compose_tag_notes(repo, target, options)
+    root = _require_clean_repo(repo, timeout_sec=options.timeout_sec)
+    target = _resolve_release_target(
+        root, options.tag_prefix, timeout_sec=options.timeout_sec
+    )
+    warnings = _sync_remote_refs(
+        root,
+        options.remote,
+        no_fetch=options.no_fetch,
+        timeout_sec=options.timeout_sec,
+    )
+    _ensure_tag_absent(root, target.tag, timeout_sec=options.timeout_sec)
+    base_tag, notes = _compose_tag_notes(root, target, options)
     if options.dry_run:
         preview = _tag_payload(
             target, base_tag, notes, (options.sign, warnings, "would_tag")
         )
         return _attach_push_state(preview, push=options.push, dry_run=True)
-    final_notes = _finalize_release_tag(repo, target, (notes, options), runtime)
+    final_notes = _finalize_release_tag(root, target, (notes, options), runtime)
     result = _tag_payload(
         target, base_tag, final_notes, (options.sign, warnings, "tagged")
     )

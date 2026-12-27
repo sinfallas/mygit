@@ -12,9 +12,11 @@ import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from mygit.errors import (
     AuthNetworkError,
+    ConfigError,
     ExitCode,
     GuardrailError,
     MyGitError,
@@ -60,6 +62,8 @@ class GitRunOptions:
     env_extra: Mapping[str, str] | None = None
     non_interactive: bool | None = None
     secrets_to_redact: tuple[str, ...] = ()
+    allow_repo_hooks: bool = False
+    extra_strip_env: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -106,19 +110,28 @@ def validate_git_url(url: str, *, allow_file_scheme: bool = False) -> str:
     return url
 
 
-def _inject_hardened_git_config(env: dict[str, str]) -> None:
+def _hardened_git_entries(
+    env: dict[str, str], *, allow_repo_hooks: bool
+) -> list[tuple[str, str]]:
+    ssh_cmd = env.get("GIT_SSH_COMMAND", "").strip() or "ssh"
+    entries: list[tuple[str, str]] = [
+        ("protocol.ext.allow", "never"),
+        ("core.fsmonitor", "false"),
+    ]
+    if not allow_repo_hooks:
+        entries.append(("core.hooksPath", "/dev/null"))
+    entries.append(("core.sshCommand", ssh_cmd))
+    return entries
+
+
+def _inject_hardened_git_config(
+    env: dict[str, str], *, allow_repo_hooks: bool = False
+) -> None:
     try:
         count = max(0, int(env.get("GIT_CONFIG_COUNT", "0")))
     except ValueError:
         count = 0
-    hardened: list[tuple[str, str]] = [
-        ("protocol.ext.allow", "never"),
-        ("core.fsmonitor", "false"),
-        ("core.hooksPath", "/dev/null"),
-    ]
-    if "GIT_SSH_COMMAND" in env:
-        hardened.append(("core.sshCommand", env["GIT_SSH_COMMAND"]))
-    for key, value in hardened:
+    for key, value in _hardened_git_entries(env, allow_repo_hooks=allow_repo_hooks):
         env[f"GIT_CONFIG_KEY_{count}"] = key
         env[f"GIT_CONFIG_VALUE_{count}"] = value
         count += 1
@@ -127,7 +140,7 @@ def _inject_hardened_git_config(env: dict[str, str]) -> None:
 
 def build_git_env(options: GitRunOptions) -> dict[str, str]:
     """Build process environment for Git (non-TTY fail-fast, REQ-015)."""
-    env = strip_sensitive_env()
+    env = strip_sensitive_env(extra_keys=options.extra_strip_env)
     env.setdefault("LC_ALL", "C")
     non_tty = (
         options.non_interactive
@@ -136,7 +149,7 @@ def build_git_env(options: GitRunOptions) -> dict[str, str]:
     )
     if non_tty:
         _apply_non_tty_env(env)
-    _inject_hardened_git_config(env)
+    _inject_hardened_git_config(env, allow_repo_hooks=options.allow_repo_hooks)
     if options.env_extra:
         env.update(options.env_extra)
     return env
@@ -153,12 +166,43 @@ def _resolve_binary(name: str) -> str:
     return binary
 
 
-def _terminate_process_group(proc: subprocess.Popen[str]) -> None:
+def _terminate_process_group(proc: subprocess.Popen[Any]) -> None:
     try:
         os.killpg(proc.pid, signal.SIGKILL)
     except OSError:
         proc.kill()
     proc.communicate()
+
+
+def run_git_bytes(
+    args: Sequence[str], options: GitRunOptions | None = None
+) -> tuple[int, bytes, str]:
+    """Execute Git returning raw stdout bytes for binary-safe blob inspection."""
+    opts = options or GitRunOptions()
+    cmd = [_resolve_binary("git"), *args]
+    env = build_git_env(opts)
+    with subprocess.Popen(  # noqa: S603  # nosec B603
+        cmd,
+        cwd=str(opts.cwd) if opts.cwd else None,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    ) as proc:
+        try:
+            stdout_b, stderr_b = proc.communicate(timeout=opts.timeout_sec)
+        except subprocess.TimeoutExpired as exc:
+            _terminate_process_group(proc)
+            subcmd = args[0] if args else ""
+            raise AuthNetworkError(
+                f"Timed out ({opts.timeout_sec}s) running git {subcmd}.",
+                hint="Check network connectivity or increase defaults.git_timeout_sec.",
+            ) from exc
+        returncode = proc.returncode
+    stderr_text = redact_secrets(
+        stderr_b.decode("utf-8", errors="replace"), opts.secrets_to_redact
+    )
+    return returncode, stdout_b, stderr_text
 
 
 def run_git(args: Sequence[str], options: GitRunOptions | None = None) -> GitResult:
@@ -224,13 +268,50 @@ def run_git_checked(
 
 
 def is_git_repo(path: Path) -> bool:
-    """Return True if directory is a valid Git working tree (REQ-004)."""
+    """Return True if directory itself is a Git repository/worktree root (REQ-004)."""
     if not path.is_dir():
         return False
     if not (path / ".git").exists():
         return False
     res = run_git(["rev-parse", "--is-inside-work-tree"], GitRunOptions(cwd=path))
     return res.returncode == 0 and res.stdout.strip() == "true"
+
+
+def resolve_git_toplevel(path: Path, *, timeout_sec: int = 300) -> Path | None:
+    """Resolve enclosing Git working tree root from repo root or subdirectory."""
+    if not path.is_dir():
+        return None
+    res = run_git(
+        ["rev-parse", "--show-toplevel"],
+        GitRunOptions(cwd=path, timeout_sec=timeout_sec),
+    )
+    if res.returncode != 0 or not res.stdout.strip():
+        return None
+    return Path(res.stdout.strip()).resolve()
+
+
+def require_git_repo_root(path: Path, *, timeout_sec: int = 300) -> Path:
+    """Resolve enclosing Git working tree root or raise ConfigError (exit 2)."""
+    root = resolve_git_toplevel(path, timeout_sec=timeout_sec)
+    if root is None:
+        raise ConfigError(
+            f"Directory is not a valid Git repository: {path}",
+            hint="Run this command inside a Git repository.",
+        )
+    return root
+
+
+def resolve_git_dir(repo: Path, *, timeout_sec: int = 300) -> Path | None:
+    """Resolve actual .git directory (supports both standard repos and linked worktrees)."""
+    if not repo.is_dir():
+        return None
+    res = run_git(
+        ["rev-parse", "--git-dir"], GitRunOptions(cwd=repo, timeout_sec=timeout_sec)
+    )
+    if res.returncode != 0 or not res.stdout.strip():
+        return None
+    raw = Path(res.stdout.strip())
+    return (raw if raw.is_absolute() else (repo / raw)).resolve()
 
 
 def list_remotes(repo: Path) -> dict[str, str]:

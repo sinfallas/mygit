@@ -10,7 +10,7 @@ set -Eeuo pipefail
 shopt -s inherit_errexit 2>/dev/null || true
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+REPO_ROOT="${QA11X_REPO_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
 FORCE_SCAN=false
 STATIC_ONLY=false
 
@@ -185,7 +185,6 @@ AWK
     \( -name node_modules -o -name .git -o -name dist -o -name .venv -o -name vendor -o -name target -o -name graphify-out -o -name tests -o -name test -o -name __tests__ \) -prune \
     -o -type f \( \
     -name 'docker-compose.qa*.yml' -o -name 'docker-compose.qa*.yaml' -o -name 'docker-compose.qa*.yml.example' -o -name 'docker-compose.qa*.yaml.example' \
-    -o -name 'docker-compose.docs*.yml' -o -name 'docker-compose.docs*.yaml' \
     -o -name 'docker-compose.test*.yml' -o -name 'docker-compose.test*.yaml' -o -name 'docker-compose.test*.yml.example' -o -name 'docker-compose.test*.yaml.example' \
     -o -name 'docker-compose.deploy*.yml' -o -name 'docker-compose.deploy*.yaml' -o -name 'docker-compose.deploy*.yml.example' -o -name 'docker-compose.deploy*.yaml.example' \
     -o -name 'compose.qa*.yml' -o -name 'compose.qa*.yaml' -o -name 'compose.qa*.yml.example' -o -name 'compose.qa*.yaml.example' \
@@ -238,9 +237,9 @@ compute_iac_fingerprint() {
     -o -name 'Cargo.toml' -o -name 'Cargo.lock'
     -o -name 'pubspec.yaml' -o -name 'pubspec.lock'
     -o -name 'packages.lock.json' -o -name '*.csproj'
-    -o -name 'Makefile' -o -name 'Makefile.example' -o -name '*.tf' -o -name '*.tfvars' -o -name '*.example' \
-    -o -name '_headers' -o -name 'wrangler.toml' -o -name '.npmrc' -o -name 'pnpm-workspace.yaml' \
-    -o -path '*/scripts/*.sh' \
+    -o -name 'Makefile' -o -name 'Makefile.example' -o -name '*.tf' -o -name '*.tfvars' -o -name '*.example'
+    -o -name '.npmrc' -o -name 'pnpm-workspace.yaml'
+    -o -path '*/scripts/*.sh'
     -o -path '*/.github/workflows/*.yml' -o -path '*/.github/workflows/*.yaml'
     -o -path '*/.github/actions/*/action.yml' -o -path '*/.github/actions/*/action.yaml'
     \) -print0

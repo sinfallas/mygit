@@ -3,19 +3,29 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Any
 
 from mygit.config import ProviderConfig
 from mygit.errors import ConfigError
+from mygit.fs_safety import ensure_private_dir
 from mygit.git_runner import GitRunOptions, run_git_checked
 from mygit.providers.base import ProviderClient, RepoInfo
 
 __all__ = ["LocalBareProvider"]
 
+_CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
+
 
 def _has_traversal(clean: str) -> bool:
-    return ".." in clean or "/" in clean or "\\" in clean
+    return (
+        ".." in clean
+        or "/" in clean
+        or "\\" in clean
+        or clean.startswith("-")
+        or bool(_CTRL_RE.search(clean))
+    )
 
 
 def _clean_repo_name(name: str) -> str:
@@ -99,7 +109,7 @@ class LocalBareProvider(ProviderClient):
     def get_repo(self, name: str) -> RepoInfo | None:
         """Return bare repository descriptor if HEAD file exists, else None."""
         target = self._repo_dir(name)
-        if not _is_bare_repo_dir(target):
+        if target.is_symlink() or not _is_bare_repo_dir(target):
             return None
         return _to_repo_info(target)
 
@@ -108,8 +118,7 @@ class LocalBareProvider(ProviderClient):
     ) -> RepoInfo:
         """Create local_path if needed and initialize a bare Git repository."""
         target = self._repo_dir(name)
-        self._root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        os.chmod(self._root, 0o700)
+        ensure_private_dir(self._root)
         run_git_checked(
             ["init", "--bare", "--", str(target)],
             GitRunOptions(timeout_sec=self.timeout_sec),

@@ -11,11 +11,15 @@ from typing import Any
 
 from mygit.config import AppConfig, ProviderConfig, build_ssh_url
 from mygit.errors import ConfigError, ExitCode
-from mygit.fs_safety import atomic_write_text
+from mygit.fs_safety import (
+    atomic_write_text,
+    ensure_private_dir,
+    read_regular_nofollow,
+)
 from mygit.git_runner import (
     GitRunOptions,
-    is_git_repo,
     list_remotes,
+    require_git_repo_root,
     run_git,
     run_git_checked,
 )
@@ -44,22 +48,28 @@ class RemoteSyncOptions:
     dry_run: bool = False
     force: bool = False
     repo_name: str | None = None
+    timeout_sec: int = 300
+
+
+def _default_push_state_dir() -> Path:
+    xdg = os.environ.get("XDG_CACHE_HOME", "").strip()
+    base = Path(xdg).expanduser() if xdg else Path.home() / ".cache"
+    return base / "mygit" / "push-state"
 
 
 def _state_file_for_repo(repo: Path, state_dir: Path | None) -> Path:
-    base = state_dir or (Path.home() / ".cache" / "mygit" / "push-state")
-    base.mkdir(parents=True, exist_ok=True, mode=0o700)
-    os.chmod(base, 0o700)
+    base = state_dir or _default_push_state_dir()
     key = hashlib.sha256(str(repo.resolve()).encode("utf-8")).hexdigest()[:16]
     return base / f"{key}.json"
 
 
 def _load_failed_remotes(state_file: Path) -> list[str]:
-    if not state_file.is_file():
-        return []
     try:
-        raw = json.loads(state_file.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        raw_text, _ = read_regular_nofollow(state_file)
+        raw = json.loads(raw_text)
+    except (OSError, json.JSONDecodeError, ValueError):
+        return []
+    if not isinstance(raw, dict):
         return []
     items = raw.get("failed_remotes", [])
     return [str(x) for x in items if isinstance(x, str)]
@@ -69,6 +79,7 @@ def _save_failed_remotes(state_file: Path, failed: list[str]) -> None:
     if not failed:
         state_file.unlink(missing_ok=True)
         return
+    ensure_private_dir(state_file.parent)
     payload = json.dumps({"failed_remotes": failed}, separators=(",", ":"))
     atomic_write_text(state_file, payload, mode=0o600)
 
@@ -94,6 +105,11 @@ def _default_remotes(available: dict[str, str]) -> list[str]:
     return sorted(available.keys())[:1]
 
 
+def _ordered_all_remotes(available: dict[str, str]) -> list[str]:
+    others = sorted(name for name in available if name != "origin")
+    return ["origin", *others] if "origin" in available else others
+
+
 def _select_remotes(
     available: dict[str, str], options: PushOptions, state_file: Path
 ) -> list[str]:
@@ -102,36 +118,37 @@ def _select_remotes(
     if options.remotes:
         return _validate_requested_remotes(options.remotes, available)
     if options.all_remotes:
-        return sorted(available.keys())
+        return _ordered_all_remotes(available)
     return _default_remotes(available)
 
 
 def _run_git_push_step(
     repo: Path, args: list[str], timeout_sec: int
 ) -> tuple[bool, int, str]:
-    res = run_git(args, GitRunOptions(cwd=repo, timeout_sec=timeout_sec))
+    opts = GitRunOptions(cwd=repo, timeout_sec=timeout_sec, allow_repo_hooks=True)
+    res = run_git(args, opts)
     if res.returncode == 0:
         return True, res.duration_ms, ""
     err = res.stderr.strip() or res.stdout.strip()
     return False, res.duration_ms, err
 
 
-def _has_upstream(repo: Path) -> bool:
+def _has_upstream(repo: Path, *, timeout_sec: int = 300) -> bool:
     res = run_git(
         ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
-        GitRunOptions(cwd=repo),
+        GitRunOptions(cwd=repo, timeout_sec=timeout_sec),
     )
     return res.returncode == 0
 
 
 def _build_branch_push_args(
-    repo: Path, remote: str, *, all_branches: bool
+    repo: Path, remote: str, *, all_branches: bool, timeout_sec: int = 300
 ) -> list[str]:
     if all_branches:
-        return ["push", remote, "--all"]
-    if not _has_upstream(repo):
-        return ["push", "-u", remote, "HEAD"]
-    return ["push", remote, "HEAD"]
+        return ["push", "--all", "--", remote]
+    if not _has_upstream(repo, timeout_sec=timeout_sec):
+        return ["push", "-u", "--", remote, "HEAD"]
+    return ["push", "--", remote, "HEAD"]
 
 
 def _push_single_remote(
@@ -145,7 +162,12 @@ def _push_single_remote(
             "duration_ms": 0,
             "error": "",
         }
-    push_args = _build_branch_push_args(repo, remote, all_branches=options.all_branches)
+    push_args = _build_branch_push_args(
+        repo,
+        remote,
+        all_branches=options.all_branches,
+        timeout_sec=options.timeout_sec,
+    )
     ok_main, duration, err = _run_git_push_step(repo, push_args, options.timeout_sec)
     if not ok_main:
         return {
@@ -157,7 +179,7 @@ def _push_single_remote(
         }
     if options.tags:
         ok_tags, dur_tags, err_tags = _run_git_push_step(
-            repo, ["push", remote, "--tags"], options.timeout_sec
+            repo, ["push", "--tags", "--", remote], options.timeout_sec
         )
         duration += dur_tags
         if not ok_tags:
@@ -177,12 +199,32 @@ def _push_single_remote(
     }
 
 
+def _merge_failed_remotes(
+    state_file: Path, attempted: set[str], newly_failed: list[str]
+) -> list[str]:
+    preserved = [
+        name for name in _load_failed_remotes(state_file) if name not in attempted
+    ]
+    for name in newly_failed:
+        if name not in preserved:
+            preserved.append(name)
+    return preserved
+
+
+def _persist_push_state(
+    state_file: Path, results: list[dict[str, Any]], failed_names: list[str]
+) -> None:
+    attempted = {str(r["remote"]) for r in results}
+    merged = _merge_failed_remotes(state_file, attempted, failed_names)
+    _save_failed_remotes(state_file, merged)
+
+
 def _summarize_push_results(
     repo: Path, results: list[dict[str, Any]], state_file: Path, *, dry_run: bool
 ) -> dict[str, Any]:
     failed_names = [r["remote"] for r in results if r["status"] == "failed"]
     if not dry_run:
-        _save_failed_remotes(state_file, failed_names)
+        _persist_push_state(state_file, results, failed_names)
     succeeded = len(results) - len(failed_names)
     code = ExitCode.PARTIAL_FAILURE if failed_names else ExitCode.OK
     return {
@@ -197,14 +239,13 @@ def _summarize_push_results(
 
 def push_repository(repo: Path, options: PushOptions) -> dict[str, Any]:
     """Push to one or more remotes recording per-remote status (REQ-006)."""
-    if not is_git_repo(repo):
-        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
-    available = list_remotes(repo)
-    state_file = _state_file_for_repo(repo, options.state_dir)
+    root = require_git_repo_root(repo, timeout_sec=options.timeout_sec)
+    available = list_remotes(root)
+    state_file = _state_file_for_repo(root, options.state_dir)
     selected = _select_remotes(available, options, state_file)
     if not selected:
         return {
-            "repo": str(repo.resolve()),
+            "repo": str(root),
             "results": [],
             "succeeded": 0,
             "failed": 0,
@@ -212,9 +253,9 @@ def push_repository(repo: Path, options: PushOptions) -> dict[str, Any]:
             "exit_code": int(ExitCode.OK),
         }
     results = [
-        _push_single_remote(repo, name, available[name], options) for name in selected
+        _push_single_remote(root, name, available[name], options) for name in selected
     ]
-    return _summarize_push_results(repo, results, state_file, dry_run=options.dry_run)
+    return _summarize_push_results(root, results, state_file, dry_run=options.dry_run)
 
 
 def _select_providers(
@@ -246,7 +287,8 @@ def _reconcile_existing_remote(
         }
     if not options.dry_run:
         run_git_checked(
-            ["remote", "set-url", "--", name, desired], GitRunOptions(cwd=repo)
+            ["remote", "set-url", "--", name, desired],
+            GitRunOptions(cwd=repo, timeout_sec=options.timeout_sec),
         )
     status = "would_update" if options.dry_run else "updated"
     return {"remote": name, "url": desired, "status": status}
@@ -267,7 +309,8 @@ def _sync_one_remote(
         )
     if not options.dry_run:
         run_git_checked(
-            ["remote", "add", "--", provider.name, desired_url], GitRunOptions(cwd=repo)
+            ["remote", "add", "--", provider.name, desired_url],
+            GitRunOptions(cwd=repo, timeout_sec=options.timeout_sec),
         )
     status = "would_add" if options.dry_run else "added"
     return {"remote": provider.name, "url": desired_url, "status": status}
@@ -283,15 +326,14 @@ def sync_local_remotes(
     """Align local repository SSH remotes with config.toml (REQ-007)."""
     if not options.dry_run:
         ensure_writable(config.safety, "remotes sync")
-    if not is_git_repo(repo):
-        raise ConfigError(f"Directory is not a valid Git repository: {repo}")
+    root = require_git_repo_root(repo, timeout_sec=options.timeout_sec)
     providers = _select_providers(config, options.providers)
-    existing = list_remotes(repo)
-    actions = [_sync_one_remote(repo, prov, existing, options) for prov in providers]
+    existing = list_remotes(root)
+    actions = [_sync_one_remote(root, prov, existing, options) for prov in providers]
     conflicts = _count_conflicts(actions)
     code = ExitCode.PARTIAL_FAILURE if conflicts else ExitCode.OK
     return {
-        "repo": str(repo.resolve()),
+        "repo": str(root),
         "actions": actions,
         "conflicts": conflicts,
         "exit_code": int(code),
