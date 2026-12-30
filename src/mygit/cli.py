@@ -33,11 +33,17 @@ from mygit.cli_v22 import (
     handle_timer,
     handle_workspace,
 )
-from mygit.config import AppConfig, SafetyConfig, default_config_path, load_config
+from mygit.config import (
+    AppConfig,
+    SafetyConfig,
+    configured_token_envs,
+    default_config_path,
+    load_config,
+)
 from mygit.context import ContextOptions, collect_capabilities, collect_repo_context
 from mygit.doctor import init_config_file, run_doctor
 from mygit.errors import ConfigError, ExitCode, MyGitError
-from mygit.fs_safety import TRUTHY_ENV
+from mygit.fs_safety import TRUTHY_ENV, scoped_extra_strip_env
 from mygit.human_views import (
     format_context_human,
     format_diff_summary_human,
@@ -300,7 +306,8 @@ def _dispatch_parsed(
         config = _load_cli_config(args)
         read_only = config.safety.read_only
         handler = _DISPATCH[str(args.command)]
-        return handler(args, config, cwd), read_only
+        with scoped_extra_strip_env(configured_token_envs(config)):
+            return handler(args, config, cwd), read_only
     except MyGitError as exc:
         return outcome_from_error(str(args.command), exc), read_only
 

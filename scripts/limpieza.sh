@@ -62,6 +62,12 @@ clean_scope_dir() {
     "${dir}"/.agents/.cache/.session_checkpoint.*.tmp "${dir}"/.agents/.active_task.*.tmp \
     "${dir}"/*.tsbuildinfo "${dir}"/sinfallas-mcp-qa-11x-*.tgz "${dir}/karate.jar" "${dir}"/karate-*.jar 2>/dev/null || true
 
+  if [ -n "${dir}" ] && [ -d "${dir}/bin" ] && [ ! -L "${dir}/bin" ]; then
+    if [ -d "${dir}/obj" ] || compgen -G "${dir}/*.csproj" >/dev/null 2>&1 || compgen -G "${dir}/*.sln" >/dev/null 2>&1; then
+      rm -rf "${dir:?}/bin" 2>/dev/null || true
+    fi
+  fi
+
   rm -rf \
     "${dir}/.pnpm-store" "${dir}/.turbo" "${dir}/.pytest_cache" "${dir}/.mypy_cache" "${dir}/.ruff_cache" \
     "${dir}/.hypothesis" "${dir}/.schemathesis" "${dir}/.tox" "${dir}/.nox" "${dir}/.uv" "${dir}/.eggs" \
@@ -70,19 +76,13 @@ clean_scope_dir() {
     "${dir}/mutants" "${dir}/.mutmut-cache" "${dir}/.trivycache" \
     "${dir}/.deepeval" "${dir}/.promptfoo" \
     "${dir}/.agents/tmp" "${dir}/.agents/.cache/tmp" "${dir}/dist-ssr" "${dir}/.nuxt" "${dir}/.next" "${dir}/.output" "${dir}/.svelte-kit" "${dir}/.angular" \
-    "${dir}/.vite" "${dir}/.vite-ssg-temp" "${dir}/.parcel-cache" "${dir}/storybook-static" \
+    "${dir}/.vite" "${dir}/.vite-ssg-temp" "${dir}/.parcel-cache" "${dir}/.storybook-static" \
     "${dir}/.nyc_output" "${dir}/.stryker-tmp" "${dir}/.clinic" \
     "${dir}/playwright/.cache" "${dir}/.lighthouseci" "${dir}/.lhcache" \
     "${dir}/.eslintcache" "${dir}/.stylelintcache" \
     "${dir}/.dart_tool" "${dir}/.pub-cache" "${dir}/.gradle" \
     "${dir}/obj" "${dir}/StrykerOutput" "${dir}/mutants.out" \
     "${dir}/.gocache" "${dir}/.golangci-cache" 2>/dev/null || true
-
-  if [ -n "${dir}" ] && [ -d "${dir}/bin" ] && [ ! -L "${dir}/bin" ]; then
-    if [ -d "${dir}/obj" ] || compgen -G "${dir}/*.csproj" >/dev/null 2>&1 || compgen -G "${dir}/*.sln" >/dev/null 2>&1; then
-      rm -rf "${dir:?}/bin" 2>/dev/null || true
-    fi
-  fi
 
   if [ -d "${dir}/target" ] && [ ! -L "${dir}/target" ]; then
     find "${dir}/target" -mindepth 1 -maxdepth 1 \
@@ -168,7 +168,7 @@ ${meta}
 EOF
     case "${wdir}" in
       "" | "<no value>") continue ;;
-      "${REPO_ROOT}"* | "${HOME}/.cache/qa_mcp_cleanroom_"* | /tmp/qa_mcp_cleanroom_* | "${TMPDIR:-/tmp}/qa_mcp_cleanroom_"* | /tmp/qa-11x-* | "${TMPDIR:-/tmp}/qa-11x-"* | /tmp/qa11x-* | "${TMPDIR:-/tmp}/qa11x-"*)
+      "${REPO_ROOT}" | "${REPO_ROOT}/"* | "${HOME}/.cache/qa_mcp_cleanroom_"* | /tmp/qa_mcp_cleanroom_* | "${TMPDIR:-/tmp}/qa_mcp_cleanroom_"* | /tmp/qa-11x-* | "${TMPDIR:-/tmp}/qa-11x-"* | /tmp/qa11x-* | "${TMPDIR:-/tmp}/qa11x-"*)
         if [ "${cstatus}" = "restarting" ]; then
           docker update --restart=no "${cid}" >/dev/null 2>&1 || true
         fi
@@ -334,8 +334,8 @@ if command -v docker >/dev/null 2>&1; then
              /workspace/frontend/dist /workspace/vue3/dist /workspace/react-frontend/dist \
              /workspace/node-backend/dist /workspace/python/dist 2>/dev/null || true
     fi
-    find /workspace \( -name ".git" -o -name "node_modules" \) -prune -o -type d \( -name "__pycache__" -o -name "*.egg-info" \) -prune -exec rm -rf {} + 2>/dev/null || true
-    find /workspace \( -name ".git" -o -name "node_modules" \) -prune -o -type f \( -name "*.py[cod]" -o -name ".DS_Store" -o -name "Thumbs.db" -o -name "*.swp" -o -name "*.swo" -o -name "*~" -o -name "*.orig" -o -name "*.rej" \) -exec rm -f {} + 2>/dev/null || true
+    find /workspace \( -name ".git" -o -name "node_modules" -o -name ".venv" -o -name "venv" -o -name "vendor" \) -prune -o -type d \( -name "__pycache__" -o -name "*.egg-info" \) -prune -exec rm -rf {} + 2>/dev/null || true
+    find /workspace \( -name ".git" -o -name "node_modules" -o -name ".venv" -o -name "venv" -o -name "vendor" \) -prune -o -type f \( -name "*.py[cod]" -o -name ".DS_Store" -o -name "Thumbs.db" -o -name "*.swp" -o -name "*.swo" -o -name "*~" -o -name "*.orig" -o -name "*.rej" \) -exec rm -f {} + 2>/dev/null || true
     chown -hR "$1:$2" /workspace/src /workspace/tests /workspace/test /workspace/scripts /workspace/docs /workspace/mcp-server /workspace/.agents /workspace/graphify-out /workspace/*/graphify-out 2>/dev/null || true
     find /workspace \( -name ".git" -o -name "node_modules" \) -prune -o \( -user 0 -o -user 10001 \) -exec chown -h "$1:$2" {} + 2>/dev/null || true
   ' _ "${CURRENT_UID}" "${CURRENT_GID}" "${INCLUDE_REPORTS}" "${DEEP_CLEAN}" >/dev/null 2>&1 || true

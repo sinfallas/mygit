@@ -1,10 +1,12 @@
 #!/bin/sh
 set -e
 
+LEGACY_BIN="${MYGIT_PREINST_LEGACY_BIN:-/usr/bin/mygit.sh}"
+
 case "$1" in
   install | upgrade)
-    if [ -e /usr/bin/mygit.sh ] && ! dpkg -S /usr/bin/mygit.sh >/dev/null 2>&1; then
-      rm -f /usr/bin/mygit.sh
+    if [ -e "${LEGACY_BIN}" ] && ! dpkg -S "${LEGACY_BIN}" >/dev/null 2>&1; then
+      rm -f "${LEGACY_BIN}"
     fi
     ;;
 esac

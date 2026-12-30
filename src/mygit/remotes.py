@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from mygit.config import AppConfig, ProviderConfig, build_ssh_url
-from mygit.errors import ConfigError, ExitCode
+from mygit.errors import ConfigError, ExitCode, MyGitError
 from mygit.fs_safety import (
     atomic_write_text,
     ensure_private_dir,
@@ -126,7 +126,10 @@ def _run_git_push_step(
     repo: Path, args: list[str], timeout_sec: int
 ) -> tuple[bool, int, str]:
     opts = GitRunOptions(cwd=repo, timeout_sec=timeout_sec, allow_repo_hooks=True)
-    res = run_git(args, opts)
+    try:
+        res = run_git(args, opts)
+    except MyGitError as exc:
+        return False, 0, exc.message
     if res.returncode == 0:
         return True, res.duration_ms, ""
     err = res.stderr.strip() or res.stdout.strip()

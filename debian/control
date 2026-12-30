@@ -5,6 +5,8 @@ Maintainer: Jesus Palencia <sinfallas@gmail.com>
 Build-Depends:
  debhelper-compat (= 13),
  dh-python,
+ git <!nocheck>,
+ openssl <!nocheck>,
  pybuild-plugin-pyproject,
  python3-all,
  python3-pytest,

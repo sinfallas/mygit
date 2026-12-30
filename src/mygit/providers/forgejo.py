@@ -16,7 +16,13 @@ from mygit.http_client import (
     http_json_request,
     validate_same_origin,
 )
-from mygit.providers.base import ProviderClient, RepoInfo
+from mygit.providers.base import (
+    ProviderClient,
+    RepoInfo,
+    parse_api_bool,
+    require_api_dict,
+    require_api_list,
+)
 from mygit.version import __version__
 
 __all__ = ["ForgejoProvider"]
@@ -108,17 +114,17 @@ class ForgejoProvider(ProviderClient):
         name = str(raw["name"])
         default_full = f"{self.config.namespace}/{name}"
         full_name = _str_field(raw, "full_name", default_full)
-        ssh_url = _str_field(raw, "ssh_url", build_ssh_url(self.config, name))
+        ssh_url = _str_field(raw, "ssh_url") or build_ssh_url(self.config, name)
         return RepoInfo(
             name=name,
             full_path=full_name,
             ssh_url=ssh_url,
-            private=bool(raw.get("private", False)),
-            fork=bool(raw.get("fork", False)),
-            archived=bool(raw.get("archived", False)),
+            private=parse_api_bool(raw, "private", default=True),
+            fork=parse_api_bool(raw, "fork", default=False),
+            archived=parse_api_bool(raw, "archived", default=False),
             description=_str_field(raw, "description"),
             default_branch=_str_field(raw, "default_branch"),
-            empty=bool(raw.get("empty", False)),
+            empty=parse_api_bool(raw, "empty", default=False),
         )
 
     def _matches_namespace(self, item: dict[str, Any]) -> bool:
@@ -134,7 +140,9 @@ class ForgejoProvider(ProviderClient):
 
     def check_auth(self) -> dict[str, Any]:
         """Verify token by querying GET /api/v1/user."""
-        data = self._request_json("GET", f"{self._api_base}/user")
+        data = require_api_dict(
+            self._request_json("GET", f"{self._api_base}/user"), self.config.name
+        )
         return {"login": _extract_login(data), "provider": self.config.name}
 
     def _list_base_endpoint(self) -> tuple[str, bool]:
@@ -198,12 +206,13 @@ class ForgejoProvider(ProviderClient):
                     f"Provider '{self.config.name}' exceeded pagination limit ({MAX_PAGINATION_PAGES})."
                 )
             data, headers = self._request_json_with_headers("GET", url)
-            if not data:
+            items = require_api_list(data, self.config.name)
+            if not items:
                 break
-            seen_total += len(data)
-            repos.extend(self._extract_page_items(data, filter_owner=filter_owner))
+            seen_total += len(items)
+            repos.extend(self._extract_page_items(items, filter_owner=filter_owner))
             url = self._next_page_url(
-                base_endpoint, headers, (page, len(data), seen_total)
+                base_endpoint, headers, (page, len(items), seen_total)
             )
             page += 1
         return repos
@@ -218,7 +227,7 @@ class ForgejoProvider(ProviderClient):
         if resp.status == 404:
             return None
         data = ensure_http_ok(resp, provider_name=self.config.name, secrets=(token,))
-        return self._to_repo_info(data)
+        return self._to_repo_info(require_api_dict(data, self.config.name))
 
     def _create_org_repo(self, payload: dict[str, Any]) -> RepoInfo:
         owner = quote(self.config.namespace, safe="")

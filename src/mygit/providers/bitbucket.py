@@ -17,7 +17,13 @@ from mygit.http_client import (
     http_json_request,
     validate_same_origin,
 )
-from mygit.providers.base import ProviderClient, RepoInfo
+from mygit.providers.base import (
+    ProviderClient,
+    RepoInfo,
+    parse_api_bool,
+    require_api_dict,
+    require_api_list,
+)
 from mygit.version import __version__
 
 __all__ = ["BitbucketProvider", "normalize_bitbucket_slug"]
@@ -137,8 +143,8 @@ class BitbucketProvider(ProviderClient):
             name=slug,
             full_path=full_path,
             ssh_url=ssh_url,
-            private=bool(raw.get("is_private", False)),
-            fork=bool(raw.get("parent")),
+            private=parse_api_bool(raw, "is_private", default=True),
+            fork=raw.get("parent") is not None,
             archived=False,
             description=_str_field(raw, "description"),
             default_branch=_extract_main_branch(raw),
@@ -147,7 +153,9 @@ class BitbucketProvider(ProviderClient):
 
     def check_auth(self) -> dict[str, Any]:
         """Verify credentials by querying GET /2.0/user."""
-        data = self._request_json("GET", f"{self._api_base}/user")
+        data = require_api_dict(
+            self._request_json("GET", f"{self._api_base}/user"), self.config.name
+        )
         return {"login": _extract_bb_login(data), "provider": self.config.name}
 
     def _next_page_url(self, data: dict[str, Any]) -> str:
@@ -168,8 +176,8 @@ class BitbucketProvider(ProviderClient):
                 raise AuthNetworkError(
                     f"Provider '{self.config.name}' exceeded pagination limit ({MAX_PAGINATION_PAGES})."
                 )
-            data = self._request_json("GET", url)
-            values = data.get("values", [])
+            data = require_api_dict(self._request_json("GET", url), self.config.name)
+            values = require_api_list(data.get("values", []), self.config.name)
             repos.extend(self._to_repo_info(item) for item in values)
             url = self._next_page_url(data)
         return repos
@@ -184,7 +192,7 @@ class BitbucketProvider(ProviderClient):
         if resp.status == 404:
             return None
         data = ensure_http_ok(resp, provider_name=self.config.name, secrets=secrets)
-        return self._to_repo_info(data)
+        return self._to_repo_info(require_api_dict(data, self.config.name))
 
     def create_repo(
         self, name: str, *, private: bool, description: str = ""

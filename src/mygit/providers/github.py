@@ -15,7 +15,13 @@ from mygit.http_client import (
     http_json_request,
     validate_same_origin,
 )
-from mygit.providers.base import ProviderClient, RepoInfo
+from mygit.providers.base import (
+    ProviderClient,
+    RepoInfo,
+    parse_api_bool,
+    require_api_dict,
+    require_api_list,
+)
 from mygit.version import __version__
 
 _NEXT_LINK_RE = re.compile(r'<([^>]+)>;\s*rel="next"')
@@ -70,22 +76,25 @@ class GitHubProvider(ProviderClient):
         name = str(raw["name"])
         full_name = str(raw.get("full_name") or f"{self.config.namespace}/{name}")
         ssh_url = str(raw.get("ssh_url") or build_ssh_url(self.config, name))
+        size = raw.get("size")
+        is_empty = isinstance(size, int) and not isinstance(size, bool) and size == 0
         return RepoInfo(
             name=name,
             full_path=full_name,
             ssh_url=ssh_url,
-            private=bool(raw.get("private", False)),
-            fork=bool(raw.get("fork", False)),
-            archived=bool(raw.get("archived", False)),
+            private=parse_api_bool(raw, "private", default=True),
+            fork=parse_api_bool(raw, "fork", default=False),
+            archived=parse_api_bool(raw, "archived", default=False),
             description=str(raw.get("description") or ""),
             default_branch=str(raw.get("default_branch") or ""),
-            empty=int(raw.get("size", 1)) == 0,
+            empty=is_empty,
         )
 
     def check_auth(self) -> dict[str, Any]:
         """Verify token by querying GET /user."""
         data, _ = self._request("GET", f"{self._api_base}/user")
-        return {"login": str(data.get("login", "")), "provider": self.config.name}
+        obj = require_api_dict(data, self.config.name)
+        return {"login": str(obj.get("login", "")), "provider": self.config.name}
 
     def _next_url(self, headers: dict[str, str]) -> str | None:
         link = headers.get("link", "")
@@ -108,6 +117,12 @@ class GitHubProvider(ProviderClient):
             False,
         )
 
+    def _matches_owner(self, item: dict[str, Any], target_ns: str) -> bool:
+        owner = item.get("owner")
+        if not isinstance(owner, dict):
+            return False
+        return str(owner.get("login") or "").lower() == target_ns
+
     def _collect_page_repos(
         self, data: list[dict[str, Any]], *, filter_owner: bool
     ) -> list[RepoInfo]:
@@ -115,8 +130,7 @@ class GitHubProvider(ProviderClient):
         return [
             self._to_repo_info(item)
             for item in data
-            if not filter_owner
-            or str(item.get("owner", {}).get("login", "")).lower() == target_ns
+            if not filter_owner or self._matches_owner(item, target_ns)
         ]
 
     def list_repos(self) -> list[RepoInfo]:
@@ -132,7 +146,8 @@ class GitHubProvider(ProviderClient):
                     f"Provider '{self.config.name}' exceeded pagination limit ({MAX_PAGINATION_PAGES})."
                 )
             data, headers = self._request("GET", url)
-            repos.extend(self._collect_page_repos(data, filter_owner=filter_owner))
+            items = require_api_list(data, self.config.name)
+            repos.extend(self._collect_page_repos(items, filter_owner=filter_owner))
             url = self._next_url(headers)
         return repos
 
@@ -156,7 +171,7 @@ class GitHubProvider(ProviderClient):
         if resp.status == 404:
             return None
         data = ensure_http_ok(resp, provider_name=self.config.name, secrets=(token,))
-        return self._to_repo_info(data)
+        return self._to_repo_info(require_api_dict(data, self.config.name))
 
     def create_repo(
         self, name: str, *, private: bool, description: str = ""

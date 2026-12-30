@@ -117,7 +117,15 @@ class LocalBareProvider(ProviderClient):
         self, name: str, *, private: bool, description: str = ""
     ) -> RepoInfo:
         """Create local_path if needed and initialize a bare Git repository."""
+        if self._root.is_symlink():
+            raise ConfigError(
+                f"Refusing to initialize local bare mirror inside symlink root: {self._root}"
+            )
         target = self._repo_dir(name)
+        if target.is_symlink():
+            raise ConfigError(
+                f"Refusing to initialize local bare mirror through symlink target: {target}"
+            )
         ensure_private_dir(self._root)
         run_git_checked(
             ["init", "--bare", "--", str(target)],

@@ -129,7 +129,10 @@ def inspect_working_path(
 
 
 def _staged_entry_mode(repo: Path, rel_path: str) -> str:
-    res = run_git(["ls-files", "-s", "--", rel_path], GitRunOptions(cwd=repo))
+    res = run_git(
+        ["--literal-pathspecs", "ls-files", "-s", "--", rel_path],
+        GitRunOptions(cwd=repo),
+    )
     parts = res.stdout.strip().split()
     return parts[0] if res.returncode == 0 and parts else ""
 
@@ -160,6 +163,8 @@ def inspect_staged_path(
 ) -> list[SafetyFinding]:
     """Inspect a staged Git index blob directly via git cat-file."""
     mode = _staged_entry_mode(repo, rel_path)
+    if mode == "160000":
+        return []
     rc, raw, _ = run_git_bytes(
         ["cat-file", "blob", f":{rel_path}"], GitRunOptions(cwd=repo)
     )

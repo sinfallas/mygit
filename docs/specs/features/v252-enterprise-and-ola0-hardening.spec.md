@@ -26,14 +26,14 @@
 
 | REQ-ID | Priority | Status | Implementation | Verification Test | Notes |
 | :--- | :---: | :---: | :--- | :--- | :--- |
-| REQ-050 | MUST | PASS | `src/mygit/http_client.py:L110` | `tests/unit/test_http_real_network_and_mutmut.unit.py:L55` | Pre-DNS SSRF, `allow_private_network`, metadata block, real TLS SNI, same-origin redirects |
-| REQ-051 | MUST | PASS | `src/mygit/worktree_ops.py:L102` | `tests/unit/test_ola0_hardening.unit.py:L90` | Pre-resolve symlink block + `O_NOFOLLOW` + atomic seed write |
-| REQ-052 | MUST | PASS | `src/mygit/git_runner.py:L109` | `tests/unit/test_v260_security_and_regressions.unit.py:L261` | Always `core.sshCommand` (TTY/non-TTY) + trust-tiered `core.hooksPath` |
-| REQ-053 | MUST | PASS | `Makefile:L40` | `tests/bats/scripts.bats:L45` | `debian/*`, `__main__.py`, `mutmut_gates.py`, BATS + `kcov >= 75%`, stdlib isolation |
-| REQ-054 | MUST | PASS | `.qa-11x.json:L1` | `tests/unit/test_http_real_network_and_mutmut.unit.py:L280` | QA-11X v3.27 Enterprise, CALM, boundaries, PR CI, 9-module mutmut (`MSI >= 80%`) |
-| REQ-055 | MUST | PASS | `src/mygit/safety_staged.py:L90` | `tests/unit/test_v260_security_and_regressions.unit.py:L88` | `-uall`, real index `cat-file` scanning, in-repo vs escaping symlink policy |
-| REQ-056 | MUST | PASS | `src/mygit/config.py:L365` | `tests/unit/test_v260_security_and_regressions.unit.py:L403` | Fail-closed config, `doctor`/`init` fallback, subdir/worktree support, `XDG_CACHE_HOME` |
-| REQ-057 | MUST | PASS | `src/mygit/ai_views.py:L114` | `tests/unit/test_v260_security_and_regressions.unit.py:L226` | Deleted-file `+++ /dev/null` hunks, strict refs, strict 4KB context, mode-preserving `agent-init` |
-| REQ-058 | MUST | PASS | `src/mygit/release_notes.py:L15` | `tests/unit/test_v260_security_and_regressions.unit.py:L307` | `Security`/`Documentation` release notes, `O_NOFOLLOW` notes file, safe `GIT_EDITOR` |
-| REQ-059 | MUST | PASS | `src/mygit/providers/forgejo.py:L140` | `tests/unit/test_v260_security_and_regressions.unit.py:L555` | GitHub/Forgejo org listing, `Link`/`X-Total-Count` pagination, Bitbucket `project_key` |
-| REQ-060 | MUST | PASS | `src/mygit/notifications.py:L35` | `tests/unit/test_v260_security_and_regressions.unit.py:L356` | `text/plain` ntfy + auth, `upgrade` pre-check, 1h negative cache, idempotent timer |
+| REQ-050 | MUST | PASS | `src/mygit/http_client.py:L159` | `tests/unit/test_http_real_network_and_mutmut.unit.py:L56` | Pre-DNS SSRF (incl. NAT64/multicast), `allow_private_network`, metadata block, TLS SNI, redirects |
+| REQ-051 | MUST | PASS | `src/mygit/worktree_ops.py:L259` | `tests/unit/test_ola0_hardening.unit.py:L91` | Pre-resolve symlink block + `O_NOFOLLOW` + atomic seed write + pre-mutation validation |
+| REQ-052 | MUST | PASS | `src/mygit/git_runner.py:L141` | `tests/unit/test_v260_security_and_regressions.unit.py:L269` | Always `core.sshCommand` (TTY/non-TTY) + trust-tiered `core.hooksPath` + custom `token_env` strip |
+| REQ-053 | MUST | PASS | `Makefile:L42` | `tests/bats/scripts.bats:L61` | `debian/*` PPA test parity, `__main__.py` subprocess, `mutmut_gates.py`, BATS + `kcov >= 75%` |
+| REQ-054 | MUST | PASS | `.qa-11x.json:L1` | `tests/unit/test_http_real_network_and_mutmut.unit.py:L323` | QA-11X v3.27 Enterprise, CALM referential CI check, boundaries, PR CI, 9-module mutmut (`MSI >= 80%`) |
+| REQ-055 | MUST | PASS | `src/mygit/safety_staged.py:L161` | `tests/unit/test_v260_security_and_regressions.unit.py:L96` | `-uall`, `--literal-pathspecs`, submodule `160000` skip, real index `cat-file`, symlink policy |
+| REQ-056 | MUST | PASS | `src/mygit/config.py:L324` | `tests/unit/test_v260_security_and_regressions.unit.py:L437` | Fail-closed config (`0600` pre-read, UTF-8), `doctor`/`init` fallback, subdir/worktree support |
+| REQ-057 | MUST | PASS | `src/mygit/ai_views.py:L308` | `tests/unit/test_v260_security_and_regressions.unit.py:L234` | Deleted-file `+++ /dev/null` hunks, strict refs, strict 4KB context + trimodal, `agent-init` |
+| REQ-058 | MUST | PASS | `src/mygit/release_notes.py:L212` | `tests/unit/test_v260_security_and_regressions.unit.py:L314` | `Security`/`Documentation` release notes, `O_NOFOLLOW` notes file, safe `GIT_EDITOR` |
+| REQ-059 | MUST | PASS | `src/mygit/providers/forgejo.py:L140` | `tests/unit/test_v260_security_and_regressions.unit.py:L569` | SEC-12 strict bools, GitHub/Forgejo org listing, Bitbucket `project_key`, `--no-private`, LocalBare symlinks |
+| REQ-060 | MUST | PASS | `src/mygit/notifications.py:L141` | `tests/unit/test_v260_security_and_regressions.unit.py:L370` | `text/plain` ntfy + auth, `upgrade` pre-check, 1h negative cache, idempotent timer |

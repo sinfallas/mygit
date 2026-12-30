@@ -33,6 +33,7 @@ from mygit.release_semver import (
     find_next_available_version,
     find_previous_semver_tag,
     format_semver,
+    list_remote_reserved_versions,
     list_reserved_versions,
     list_semver_tags,
     parse_release_branch,
@@ -184,6 +185,21 @@ def _attach_optional_lists(
     return payload
 
 
+def _probe_remote_reserved(
+    repo: Path, options: ReleasePlanOptions
+) -> tuple[set[SemVer], list[str]]:
+    if options.no_fetch or not _has_remote(
+        repo, options.remote, timeout_sec=options.timeout_sec
+    ):
+        return set(), []
+    return list_remote_reserved_versions(
+        repo,
+        options.remote,
+        options.tag_prefix,
+        timeout_sec=options.timeout_sec,
+    )
+
+
 def plan_release(repo: Path, options: ReleasePlanOptions) -> dict[str, Any]:
     """Compute collision-free next SemVer tag and branch name read-only (REQ-036)."""
     bump_kind, branch_prefix = resolve_release_spec(options.release_type)
@@ -191,15 +207,10 @@ def plan_release(repo: Path, options: ReleasePlanOptions) -> dict[str, Any]:
     base_branch = _require_allowed_base(
         root, options.base_branches, timeout_sec=options.timeout_sec
     )
-    warnings = _sync_remote_refs(
-        root,
-        options.remote,
-        no_fetch=options.no_fetch,
-        timeout_sec=options.timeout_sec,
-    )
+    remote_reserved, warnings = _probe_remote_reserved(root, options)
     from_ver, from_tag = _latest_semver(root, options.tag_prefix)
     warnings.extend(_ancestor_warnings(root, from_tag, base_branch))
-    reserved = list_reserved_versions(root, options.tag_prefix)
+    reserved = list_reserved_versions(root, options.tag_prefix) | remote_reserved
     next_ver, skipped = find_next_available_version(
         from_ver, bump_kind, options.step, reserved
     )
@@ -264,18 +275,28 @@ def start_release(
     if not options.dry_run:
         ensure_writable(safety, "release start")
     root = require_git_repo_root(repo, timeout_sec=options.timeout_sec)
+    sync_warnings: list[str] = []
+    if not options.dry_run:
+        sync_warnings = _sync_remote_refs(
+            root,
+            options.remote,
+            no_fetch=options.no_fetch,
+            timeout_sec=options.timeout_sec,
+        )
     plan = plan_release(
         root,
         ReleasePlanOptions(
             release_type=options.release_type,
             step=options.step,
-            no_fetch=options.no_fetch,
+            no_fetch=True if not options.dry_run else options.no_fetch,
             base_branches=options.base_branches,
             remote=options.remote,
             tag_prefix=options.tag_prefix,
             timeout_sec=options.timeout_sec,
         ),
     )
+    if sync_warnings:
+        plan["warnings"] = [*sync_warnings, *plan.get("warnings", [])]
     if options.dry_run:
         return {**plan, "worktree": options.worktree, "status": "would_start"}
     target_path = _create_release_branch(
@@ -501,6 +522,27 @@ def _finalize_release_tag(
     return final_notes
 
 
+def _resolve_tag_sync_warnings(repo: Path, options: ReleaseTagOptions) -> list[str]:
+    if options.dry_run:
+        if options.no_fetch or not _has_remote(
+            repo, options.remote, timeout_sec=options.timeout_sec
+        ):
+            return []
+        _, warnings = list_remote_reserved_versions(
+            repo,
+            options.remote,
+            options.tag_prefix,
+            timeout_sec=options.timeout_sec,
+        )
+        return warnings
+    return _sync_remote_refs(
+        repo,
+        options.remote,
+        no_fetch=options.no_fetch,
+        timeout_sec=options.timeout_sec,
+    )
+
+
 def create_release_tag(
     repo: Path,
     options: ReleaseTagOptions,
@@ -514,12 +556,7 @@ def create_release_tag(
     target = _resolve_release_target(
         root, options.tag_prefix, timeout_sec=options.timeout_sec
     )
-    warnings = _sync_remote_refs(
-        root,
-        options.remote,
-        no_fetch=options.no_fetch,
-        timeout_sec=options.timeout_sec,
-    )
+    warnings = _resolve_tag_sync_warnings(root, options)
     _ensure_tag_absent(root, target.tag, timeout_sec=options.timeout_sec)
     base_tag, notes = _compose_tag_notes(root, target, options)
     if options.dry_run:

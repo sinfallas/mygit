@@ -42,6 +42,8 @@ case "$mode" in
         exit 0
       fi
     done
+    printf '0000000000000000000000000000000000000000000000000000000000000000  sbom.cyclonedx.json\n' >"$TEST_TMP/sbomrepo/sbom.cyclonedx.json.sha256"
+    printf '1111111111111111111111111111111111111111111111111111111111111111  sbom.cyclonedx.json\n' >"$TEST_TMP/sbomrepo/sbom.cyclonedx.json.hmac"
     exit 0
     ;;
   *)
@@ -287,10 +289,19 @@ EOF
   run bash "$REPO_ROOT/scripts/auditar-infra.sh"
   [ "$status" -eq 0 ]
   [[ "$output" == *"verificados sin hallazgos"* ]]
+  grep -q -- '--config' "$TEST_TMP/docker.log"
+  grep -q -- '.openvex.json' "$TEST_TMP/docker.log"
+  grep -q -- ':ro' "$TEST_TMP/docker.log"
+  local first_calls
+  first_calls="$(wc -l <"$TEST_TMP/docker.log")"
+  [ "$first_calls" -ge 2 ]
 
   run bash "$REPO_ROOT/scripts/auditar-infra.sh"
   [ "$status" -eq 0 ]
   [[ "$output" == *"caché SHA-256"* ]]
+  local second_calls
+  second_calls="$(wc -l <"$TEST_TMP/docker.log")"
+  [ "$second_calls" -eq "$first_calls" ]
 }
 
 @test "auditar-infra.sh surfaces Trivy IaC config failures with --force" {
@@ -344,6 +355,8 @@ EOF
   [ ! -e "$clean_ws/.pytest_cache" ]
   [ ! -e "$clean_ws/.coverage" ]
   [ ! -e "$clean_ws/src/__pycache__" ]
+  [ ! -e "$clean_ws/obj" ]
+  [ ! -e "$clean_ws/bin" ]
   [ -f "$clean_ws/coverage.xml" ]
   [ -f "$clean_ws/graphify-out/graph.json" ]
   [ ! -e "$clean_ws/graphify-out/cache" ]
@@ -351,6 +364,7 @@ EOF
   chmod 0777 "$clean_ws/.agents/limpieza.local.sh"
   run bash "$REPO_ROOT/scripts/limpieza.sh" --include-reports --quiet
   [ "$status" -eq 0 ]
+  [[ "$output" != *"local_hook_ok"* ]]
   [ ! -e "$clean_ws/coverage.xml" ]
   rm -f "$clean_ws/.agents/limpieza.local.sh"
 
@@ -392,6 +406,9 @@ EOF
   run bash "$REPO_ROOT/scripts/generar-sbom-cyclonedx.sh"
   [ "$status" -eq 0 ]
   [[ "$output" == *"Generado exitosamente"* ]]
+  [ -f "$sbom_repo/sbom.cyclonedx.json.sha256" ]
+  [ -f "$sbom_repo/sbom.cyclonedx.json.hmac" ]
+  grep -q -- '-e QA11X_ATTESTATION_KEY' "$TEST_TMP/docker.log"
 
   run bash "$REPO_ROOT/scripts/generar-sbom-cyclonedx.sh" sbom.cyclonedx.json
   [ "$status" -eq 0 ]
@@ -410,6 +427,8 @@ EOF
 @test "generar-sbom-cyclonedx.sh rejects path traversal and absolute path" {
   export QA11X_REPO_ROOT="$TEST_TMP"
   run bash "$REPO_ROOT/scripts/generar-sbom-cyclonedx.sh" ../escape.json
+  [ "$status" -eq 1 ]
+  run bash "$REPO_ROOT/scripts/generar-sbom-cyclonedx.sh" /tmp/abs-sbom.json
   [ "$status" -eq 1 ]
 }
 
@@ -534,6 +553,8 @@ EOF
   run bash "$REPO_ROOT/scripts/publish-pypi.sh" --build-only
   [ "$status" -eq 0 ]
   [[ "$output" == *"--build-only requested"* ]]
+  grep -q -- '--network none' "$TEST_TMP/docker.log"
+  grep -q -- '--read-only' "$TEST_TMP/docker.log"
 
   local tok_var="UV_PUBLISH_TOKEN"
   local tok_val="synth-tok-1234"
@@ -543,10 +564,26 @@ EOF
   run bash "$REPO_ROOT/scripts/publish-pypi.sh" --test-pypi
   [ "$status" -eq 0 ]
   [[ "$output" == *"Published mygit-cli to TestPyPI"* ]]
+  grep -q -- 'https://test.pypi.org/legacy/' "$TEST_TMP/docker.log"
+  grep -q -- '-e UV_PUBLISH_TOKEN' "$TEST_TMP/docker.log"
 
   run bash "$REPO_ROOT/scripts/publish-pypi.sh" --env-file "$pubrepo/.env.publish" --pypi
   [ "$status" -eq 0 ]
   [[ "$output" == *"Published mygit-cli to PyPI"* ]]
+  grep -q -- 'uv publish "\$@" /app/dist/\*' "$TEST_TMP/docker.log"
+}
+
+@test "publish-pypi.sh rejects placeholder token in .env.publish" {
+  local pubrepo="$TEST_TMP/pub-placeholder"
+  mkdir -p "$pubrepo"
+  create_mock_docker ok
+  printf 'UV_PUBLISH_TOKEN="<your-pypi-api-token>"\n' >"$pubrepo/.env.publish"
+  chmod 0600 "$pubrepo/.env.publish"
+  export PATH="$MOCK_BIN:$PATH"
+  export QA11X_REPO_ROOT="$pubrepo"
+  export UV_PUBLISH_TOKEN=""
+  run bash "$REPO_ROOT/scripts/publish-pypi.sh" --test-pypi
+  [ "$status" -eq 4 ]
 }
 
 @test "publish-pypi.sh rejects unknown flag" {
@@ -626,6 +663,83 @@ EOF
   printf 'bad commit message without type\n' >"$TEST_TMP/bad_msg.txt"
   run bash "$TEST_TMP/hookrepo/.git/hooks/commit-msg" "$TEST_TMP/bad_msg.txt"
   [ "$status" -eq 1 ]
+
+  # Generated pre-commit hook fails closed when scripts/verificar-secretos.sh is missing
+  git -C "$TEST_TMP/hookrepo" config user.email "t@e.com"
+  git -C "$TEST_TMP/hookrepo" config user.name "T"
+  printf 'clean\n' >"$TEST_TMP/hookrepo/a.txt"
+  git -C "$TEST_TMP/hookrepo" add a.txt
+  run bash -c "cd '$TEST_TMP/hookrepo' && ./.git/hooks/pre-commit"
+  [ "$status" -eq 1 ]
+
+  # With executable verificar-secretos.sh stub, pre-commit passes and pre-push runs make targets
+  mkdir -p "$TEST_TMP/hookrepo/scripts"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$TEST_TMP/hookrepo/scripts/verificar-secretos.sh"
+  chmod +x "$TEST_TMP/hookrepo/scripts/verificar-secretos.sh"
+  run bash -c "cd '$TEST_TMP/hookrepo' && ./.git/hooks/pre-commit"
+  [ "$status" -eq 0 ]
+
+  touch "$TEST_TMP/hookrepo/Makefile"
+  cat >"$MOCK_BIN/make" <<'EOF'
+#!/usr/bin/env bash
+echo "MAKE:$*" >>"$TEST_TMP/make.log"
+exit 0
+EOF
+  chmod +x "$MOCK_BIN/make"
+  export PATH="$MOCK_BIN:$PATH"
+  export TEST_TMP
+  run bash -c "cd '$TEST_TMP/hookrepo' && ./.git/hooks/pre-push"
+  [ "$status" -eq 0 ]
+  grep -q 'MAKE:qa-bats' "$TEST_TMP/make.log"
+  grep -q 'MAKE:qa-unit' "$TEST_TMP/make.log"
+}
+
+@test "limpieza.sh does not delete sibling repository containers (mygit vs mygit-lab)" {
+  local base_ws="$TEST_TMP/mygit"
+  local sibling_ws="$TEST_TMP/mygit-lab"
+  mkdir -p "$base_ws" "$sibling_ws"
+  cat >"$MOCK_BIN/docker" <<EOF
+#!/usr/bin/env bash
+echo "MOCK_DOCKER: \$*" >>"$TEST_TMP/docker.log"
+case "\$1" in
+  ps) echo "cid_sibling" ;;
+  inspect) echo "${sibling_ws}|mygit-lab|exited" ;;
+  *) exit 0 ;;
+esac
+EOF
+  chmod +x "$MOCK_BIN/docker"
+  export PATH="$MOCK_BIN:$PATH"
+  export QA11X_REPO_ROOT="$base_ws"
+  run bash "$REPO_ROOT/scripts/limpieza.sh" --quiet
+  [ "$status" -eq 0 ]
+  ! grep -q 'rm -fv cid_sibling' "$TEST_TMP/docker.log"
+}
+
+@test "debian/preinst removes unmanaged legacy script and preserves dpkg-owned or non-install actions" {
+  local legacy="$TEST_TMP/mygit.sh"
+  printf '#!/bin/sh\necho legacy\n' >"$legacy"
+  cat >"$MOCK_BIN/dpkg" <<'EOF'
+#!/usr/bin/env bash
+exit "${MOCK_DPKG_RC:-1}"
+EOF
+  chmod +x "$MOCK_BIN/dpkg"
+  export PATH="$MOCK_BIN:$PATH"
+  export MYGIT_PREINST_LEGACY_BIN="$legacy"
+
+  # Non-install/upgrade action must preserve file
+  MOCK_DPKG_RC=1 run sh "$REPO_ROOT/debian/preinst" abort-upgrade
+  [ "$status" -eq 0 ]
+  [ -e "$legacy" ]
+
+  # dpkg-owned file must be preserved on install/upgrade
+  MOCK_DPKG_RC=0 run sh "$REPO_ROOT/debian/preinst" upgrade
+  [ "$status" -eq 0 ]
+  [ -e "$legacy" ]
+
+  # Unmanaged legacy file must be removed on install
+  MOCK_DPKG_RC=1 run sh "$REPO_ROOT/debian/preinst" install
+  [ "$status" -eq 0 ]
+  [ ! -e "$legacy" ]
 }
 
 @test "instalar-hooks.sh rejects non-git directory" {

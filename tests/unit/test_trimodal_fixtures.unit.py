@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from fixtures.trimodal_fixtures import build_trimodal_repos
 
 from mygit.context import ContextOptions, collect_repo_context
+from mygit.errors import MyGitError
 from mygit.status_views import StatusAllOptions, collect_status_all
 
 
@@ -25,6 +27,14 @@ def test_l13_trimodal_status_all_and_context(tmp_path: Path) -> None:
     assert by_name[repos.degraded.name]["dirty"] is True
     assert "error" in by_name[repos.degraded.name]
 
+    virgin_ctx = collect_repo_context(repos.virgin, ContextOptions())
+    assert virgin_ctx["branch"] == "main"
+    assert virgin_ctx["head"] == ""
+    assert virgin_ctx["dirty"] is False
+
     nom_ctx = collect_repo_context(repos.nominal, ContextOptions())
     assert nom_ctx["branch"] == "main"
     assert nom_ctx["dirty"] is False
+
+    with pytest.raises(MyGitError):
+        collect_repo_context(repos.degraded, ContextOptions())

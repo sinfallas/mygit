@@ -1692,7 +1692,8 @@ def test_exact_call_args_and_boundary_kills(tmp_path: Path) -> None:
     ) as mode_m:
         assert safety_staged._staged_entry_mode(tmp_path, "f.py") == "100644"
     mode_m.assert_called_once_with(
-        ["ls-files", "-s", "--", "f.py"], git_runner.GitRunOptions(cwd=tmp_path)
+        ["--literal-pathspecs", "ls-files", "-s", "--", "f.py"],
+        git_runner.GitRunOptions(cwd=tmp_path),
     )
 
     with patch(

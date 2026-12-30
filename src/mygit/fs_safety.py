@@ -6,6 +6,7 @@ import fcntl
 import os
 import stat
 import tempfile
+import threading
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -14,6 +15,8 @@ from mygit.errors import ConfigError
 
 TRUTHY_ENV = frozenset({"1", "true", "yes", "on"})
 MAX_WORKERS = 32
+_EXTRA_STRIP_LOCK = threading.Lock()
+_EXTRA_STRIP_STACK: list[tuple[str, ...]] = []
 _STRIP_ENV_EXACT = frozenset(
     {
         "UV_PUBLISH_TOKEN",
@@ -49,7 +52,22 @@ def _is_sensitive_env_key(key: str, extra_keys: frozenset[str] = frozenset()) ->
 
 
 def _blocked_env_keys(extra_keys: Sequence[str]) -> frozenset[str]:
-    return frozenset(key for key in extra_keys if key)
+    with _EXTRA_STRIP_LOCK:
+        active = tuple(key for frame in _EXTRA_STRIP_STACK for key in frame)
+    return frozenset(key for key in (*active, *extra_keys) if key)
+
+
+@contextmanager
+def scoped_extra_strip_env(keys: Sequence[str]) -> Iterator[None]:
+    """Temporarily register configured token_env names for subprocess stripping."""
+    cleaned = tuple(sorted({key for key in keys if key}))
+    with _EXTRA_STRIP_LOCK:
+        _EXTRA_STRIP_STACK.append(cleaned)
+    try:
+        yield
+    finally:
+        with _EXTRA_STRIP_LOCK:
+            _EXTRA_STRIP_STACK.pop()
 
 
 def strip_sensitive_env(
@@ -89,24 +107,42 @@ def atomic_write_text(path: Path, content: str, *, mode: int = 0o600) -> None:
     try:
         os.fchmod(fd, mode)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            fd = -1
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(tmp_name, path)
     except BaseException:
+        if fd >= 0:
+            os.close(fd)
         Path(tmp_name).unlink(missing_ok=True)
         raise
 
 
-def read_regular_nofollow(path: Path) -> tuple[str, int]:
+def _enforce_file_mode(path: Path, mode: int, mask: int, label: str) -> None:
+    if mask and (mode & mask):
+        target = f"{label} {path}" if label else str(path)
+        raise ConfigError(
+            f"Insecure permissions on {target} ({oct(mode)}): expected 0600.",
+            hint=f"Run: chmod 600 {path}",
+        )
+
+
+def read_regular_nofollow(
+    path: Path,
+    *,
+    reject_mode_mask: int = 0,
+    mode_label: str = "",
+) -> tuple[str, int]:
     """Open regular file without following symlinks and return (content, perm_mode)."""
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     fd = os.open(str(path), flags)
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
             raise OSError(f"Not a regular file: {path}")
         mode = stat.S_IMODE(info.st_mode)
+        _enforce_file_mode(path, mode, reject_mode_mask, mode_label)
         with os.fdopen(fd, "r", encoding="utf-8") as handle:
             fd = -1
             return handle.read(), mode
@@ -180,6 +216,7 @@ __all__ = [
     "parse_porcelain_counts",
     "read_file_mode",
     "read_regular_nofollow",
+    "scoped_extra_strip_env",
     "strip_sensitive_env",
     "validate_workers",
 ]

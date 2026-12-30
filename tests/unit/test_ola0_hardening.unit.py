@@ -6,6 +6,7 @@ import os
 import runpy
 import socket
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -169,6 +170,12 @@ def test_req_043_git_runner_neutralizes_repo_hooks_and_ssh_command(
     repo = tmp_path / "evil_repo"
     repo.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "t@e.com"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "T"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "commit.gpgsign", "false"], cwd=repo, check=True)
+    (repo / "a.txt").write_text("hi\n", encoding="utf-8")
+    subprocess.run(["git", "add", "a.txt"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
     marker = tmp_path / "pwned.marker"
     hook_dir = repo / "evil_hooks"
     hook_dir.mkdir()
@@ -183,13 +190,20 @@ def test_req_043_git_runner_neutralizes_repo_hooks_and_ssh_command(
         ["git", "config", "core.sshCommand", f"touch {marker}"], cwd=repo, check=True
     )
 
-    res = run_git(["status", "--short"], GitRunOptions(cwd=repo))
+    res = run_git(["checkout", "-b", "probe-safe"], GitRunOptions(cwd=repo))
     assert res.returncode == 0
     assert not marker.exists()
+    ssh_cfg = run_git(
+        ["config", "--get", "core.sshCommand"],
+        GitRunOptions(cwd=repo, non_interactive=True),
+    )
+    assert ssh_cfg.returncode == 0
+    assert "BatchMode=yes" in ssh_cfg.stdout
+    assert str(marker) not in ssh_cfg.stdout
 
 
 def test_req_044_main_module_and_wt_add_alias_and_debian_packaging() -> None:
-    """REQ-044 / QA-11: Verify __main__.py entrypoint, wt-add CLI help, and 7/7 debian/* files."""
+    """REQ-053 / QA-11: Verify __main__.py real subprocess, wt-add CLI help, and 7/7 debian/* files."""
     with patch("mygit.cli.main", return_value=0) as mock_main:
         runpy.run_module("mygit", run_name="__main__")
     mock_main.assert_called_once()
@@ -198,6 +212,16 @@ def test_req_044_main_module_and_wt_add_alias_and_debian_packaging() -> None:
         (p for p in Path(__file__).resolve().parents if (p / "debian").is_dir()),
         Path(__file__).resolve().parents[2],
     )
+    proc_env = {**os.environ, "PYTHONPATH": str(repo_root / "src")}
+    wt_help = subprocess.run(
+        [sys.executable, "-m", "mygit", "wt-add", "--help"],
+        capture_output=True,
+        text=True,
+        env=proc_env,
+        check=False,
+    )
+    assert wt_help.returncode == 0
+    assert "wt-add" in wt_help.stdout
     debian_dir = repo_root / "debian"
     required_debian = [
         "changelog",

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from mygit.config import MirrorPipelineConfig, ProviderConfig
+from mygit.errors import AuthNetworkError
 from mygit.http_client import (
     MAX_HTTP_ATTEMPTS,
     MAX_HTTP_RESPONSE_BYTES,
@@ -128,6 +129,45 @@ def _repo_allowed_by_globs(repo: RepoInfo, pipeline: MirrorPipelineConfig) -> bo
     return included and not excluded
 
 
+def _parse_bool_str(val: str, key: str) -> bool:
+    low = val.strip().lower()
+    if low in {"true", "1"}:
+        return True
+    if low in {"false", "0"}:
+        return False
+    raise AuthNetworkError(f"Invalid boolean value for '{key}' in API response.")
+
+
+def parse_api_bool(raw: Mapping[str, Any], key: str, *, default: bool) -> bool:
+    """Parse boolean API fields fail-closed without Python bool() coercion (SEC-12)."""
+    val = raw.get(key)
+    if val is None:
+        return default
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, str):
+        return _parse_bool_str(val, key)
+    raise AuthNetworkError(f"Invalid boolean field '{key}' in API response.")
+
+
+def require_api_dict(data: Any, provider_name: str) -> dict[str, Any]:
+    """Validate that a forge API response decoded to a JSON object."""
+    if not isinstance(data, dict):
+        raise AuthNetworkError(
+            f"Provider '{provider_name}' returned unexpected JSON object shape."
+        )
+    return data
+
+
+def require_api_list(data: Any, provider_name: str) -> list[dict[str, Any]]:
+    """Validate that a forge API list response decoded to a list of objects."""
+    if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
+        raise AuthNetworkError(
+            f"Provider '{provider_name}' returned unexpected JSON list shape."
+        )
+    return data
+
+
 def filter_repos(
     repos: Sequence[RepoInfo], pipeline: MirrorPipelineConfig
 ) -> list[RepoInfo]:
@@ -154,6 +194,9 @@ __all__ = [
     "filter_repos",
     "http_json_request",
     "normalize_target_slug",
+    "parse_api_bool",
+    "require_api_dict",
+    "require_api_list",
     "retry_delay_sec",
     "validate_same_origin",
 ]

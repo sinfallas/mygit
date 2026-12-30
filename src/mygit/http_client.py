@@ -44,6 +44,8 @@ _METADATA_NETWORKS = (
     ipaddress.ip_network("100.100.100.200/32"),
     ipaddress.ip_network("fd00:ec2::254/128"),
 )
+_NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
+_IPV4_TRANSLATED = ipaddress.ip_network("::ffff:0:0/96")
 _PRIVATE_NETWORKS = (
     ipaddress.ip_network("10.0.0.0/8"),
     ipaddress.ip_network("172.16.0.0/12"),
@@ -81,7 +83,11 @@ class HttpRequestSpec:
 
 def _format_netloc(parsed: SplitResult, host: str) -> str:
     netloc = f"[{host}]" if ":" in host else host
-    return f"{netloc}:{parsed.port}" if parsed.port is not None else netloc
+    try:
+        port = parsed.port
+    except ValueError:
+        return netloc
+    return f"{netloc}:{port}" if port is not None else netloc
 
 
 def redact_url(url: str) -> str:
@@ -98,17 +104,40 @@ def redact_url(url: str) -> str:
     )
 
 
+def _extract_embedded_ipv4(
+    addr: ipaddress.IPv6Address,
+) -> ipaddress.IPv4Address | None:
+    if addr.ipv4_mapped is not None:
+        return addr.ipv4_mapped
+    if addr in _NAT64_WELL_KNOWN or addr in _IPV4_TRANSLATED:
+        return ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF)
+    return None
+
+
 def _unwrap_ip(
     addr: ipaddress.IPv4Address | ipaddress.IPv6Address,
 ) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
-    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
-        return addr.ipv4_mapped
+    if isinstance(addr, ipaddress.IPv6Address):
+        embedded = _extract_embedded_ipv4(addr)
+        if embedded is not None:
+            return embedded
     return addr
 
 
 def _is_metadata_ip(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     unwrapped = _unwrap_ip(addr)
     return any(unwrapped in net for net in _METADATA_NETWORKS)
+
+
+def _is_always_blocked_ip(
+    addr: ipaddress.IPv4Address | ipaddress.IPv6Address,
+) -> bool:
+    return (
+        _is_metadata_ip(addr)
+        or addr.is_multicast
+        or addr.is_reserved
+        or addr.is_unspecified
+    )
 
 
 def _is_private_or_cgnat(
@@ -134,7 +163,7 @@ def _is_disallowed_ip(
     allow_private_network: bool = False,
 ) -> bool:
     unwrapped = _unwrap_ip(addr)
-    if _is_metadata_ip(unwrapped):
+    if _is_always_blocked_ip(unwrapped):
         return True
     if unwrapped.is_global:
         return False
@@ -154,14 +183,24 @@ def _is_metadata_host(host: str) -> bool:
     return _is_metadata_ip(addr)
 
 
-def _effective_port(parsed: SplitResult) -> int:
-    if parsed.port is not None:
+def _safe_port(parsed: SplitResult) -> int | None:
+    try:
         return parsed.port
+    except ValueError as exc:
+        raise AuthNetworkError(
+            f"Invalid port in API URL: {redact_url(parsed.geturl())}"
+        ) from exc
+
+
+def _effective_port(parsed: SplitResult) -> int:
+    port = _safe_port(parsed)
+    if port is not None:
+        return port
     return 443 if parsed.scheme == "https" else 80
 
 
 def _origin_tuple(url: str) -> tuple[str, str, int]:
-    parsed = urlsplit(url)
+    parsed = _parse_url_or_raise(url)
     return (
         parsed.scheme.lower(),
         (parsed.hostname or "").lower(),
@@ -291,6 +330,7 @@ def _validate_request_url(spec: HttpRequestSpec) -> SplitResult:
     allowed = ("https", "http") if spec.allow_insecure_http else ("https",)
     if parsed.scheme not in allowed or not parsed.hostname:
         raise AuthNetworkError(f"Disallowed or invalid API URL: {redact_url(spec.url)}")
+    _safe_port(parsed)
     if _is_metadata_host(parsed.hostname):
         raise AuthNetworkError(
             f"Blocked link-local metadata endpoint: {redact_url(spec.url)}"
@@ -413,7 +453,7 @@ def ensure_http_ok(
 ) -> Any:
     """Validate HTTP status code and decode JSON with secret redaction (REQ-008)."""
     if response.status not in ok_statuses:
-        snippet = redact_secrets(response.body[:200].strip(), secrets)
+        snippet = redact_secrets(response.body.strip(), secrets)[:200]
         raise AuthNetworkError(
             f"Provider '{provider_name}' returned HTTP {response.status}: {snippet}"
         )

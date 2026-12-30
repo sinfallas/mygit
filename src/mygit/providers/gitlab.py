@@ -14,7 +14,13 @@ from mygit.http_client import (
     ensure_http_ok,
     http_json_request,
 )
-from mygit.providers.base import ProviderClient, RepoInfo
+from mygit.providers.base import (
+    ProviderClient,
+    RepoInfo,
+    parse_api_bool,
+    require_api_dict,
+    require_api_list,
+)
 from mygit.version import __version__
 
 _DEFAULT_GL_BASE = "https://gitlab.com"
@@ -56,11 +62,11 @@ class GitLabProvider(ProviderClient):
         return str(val) if val else fallback
 
     def _to_repo_info(self, raw: dict[str, Any]) -> RepoInfo:
-        path_slug = self._str_field(raw, "path", str(raw["name"]))
+        path_slug = self._str_field(raw, "path") or str(raw["name"])
         default_full = f"{self.config.namespace}/{path_slug}"
         full_path = self._str_field(raw, "path_with_namespace", default_full)
-        ssh_url = self._str_field(
-            raw, "ssh_url_to_repo", build_ssh_url(self.config, full_path)
+        ssh_url = self._str_field(raw, "ssh_url_to_repo") or build_ssh_url(
+            self.config, full_path
         )
         visibility = str(raw.get("visibility", "private")).lower()
         return RepoInfo(
@@ -68,17 +74,20 @@ class GitLabProvider(ProviderClient):
             full_path=full_path,
             ssh_url=ssh_url,
             private=visibility != "public",
-            fork=bool(raw.get("forked_from_project")),
-            archived=bool(raw.get("archived", False)),
+            fork=raw.get("forked_from_project") is not None,
+            archived=parse_api_bool(raw, "archived", default=False),
             description=self._str_field(raw, "description"),
             default_branch=self._str_field(raw, "default_branch"),
-            empty=bool(raw.get("empty_repo", False)),
+            empty=parse_api_bool(raw, "empty_repo", default=False),
         )
 
     def check_auth(self) -> dict[str, Any]:
         """Verify token by querying GET /user."""
         resp, token = self._raw_request("GET", f"{self._api_base}/user")
-        data = ensure_http_ok(resp, provider_name=self.config.name, secrets=(token,))
+        data = require_api_dict(
+            ensure_http_ok(resp, provider_name=self.config.name, secrets=(token,)),
+            self.config.name,
+        )
         return {"username": str(data.get("username", "")), "provider": self.config.name}
 
     def _collect_paginated(self, base_endpoint: str) -> list[RepoInfo]:
@@ -94,8 +103,9 @@ class GitLabProvider(ProviderClient):
             sep = "&" if "?" in base_endpoint else "?"
             url = f"{base_endpoint}{sep}per_page=100&page={page}"
             resp, token = self._raw_request("GET", url)
-            data = ensure_http_ok(
-                resp, provider_name=self.config.name, secrets=(token,)
+            data = require_api_list(
+                ensure_http_ok(resp, provider_name=self.config.name, secrets=(token,)),
+                self.config.name,
             )
             repos.extend(self._to_repo_info(item) for item in data)
             page = resp.headers.get("x-next-page", "").strip()

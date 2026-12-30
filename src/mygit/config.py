@@ -312,14 +312,9 @@ def _parse_providers(raw: Any) -> dict[str, ProviderConfig]:
 
 def _read_config_toml(cfg_path: Path) -> dict[str, Any]:
     try:
-        raw_text, mode = read_regular_nofollow(cfg_path)
-    except OSError as exc:
+        raw_text, _ = read_regular_nofollow(cfg_path, reject_mode_mask=0o077)
+    except (OSError, UnicodeDecodeError) as exc:
         raise ConfigError(f"Failed to read {cfg_path}: {exc}") from exc
-    if mode & 0o077:
-        raise ConfigError(
-            f"Insecure permissions on {cfg_path} ({oct(mode)}): expected 0600.",
-            hint=f"Run: chmod 600 {cfg_path}",
-        )
     try:
         return tomllib.loads(raw_text)
     except tomllib.TOMLDecodeError as exc:

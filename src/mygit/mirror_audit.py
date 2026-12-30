@@ -100,26 +100,47 @@ def _diff_refs(
     return missing[:20], diverged[:20]
 
 
-def _classify_target_status(
+def _compare_target_refs(
     source_refs: dict[str, str],
-    target_repo: RepoInfo | None,
-    refs_fetcher: RefsFetcher,
-    timeout_sec: int,
+    target_repo: RepoInfo,
+    ctx: _AuditContext,
 ) -> tuple[str, dict[str, Any]]:
-    if not source_refs:
-        return "EMPTY_SOURCE", {"source_refs": 0}
-    if target_repo is None:
-        return "MISSING_IN_TARGET", {"source_refs": len(source_refs)}
-    target_refs = refs_fetcher(target_repo.ssh_url, timeout_sec)
+    target_refs = ctx.refs_fetcher(target_repo.ssh_url, ctx.git_timeout)
     if source_refs == target_refs:
-        return "IN_SYNC", {"refs": len(source_refs)}
+        return "IN_SYNC", {
+            "refs": len(source_refs),
+            "target_private": target_repo.private,
+        }
     missing, diverged = _diff_refs(source_refs, target_refs)
     return "OUT_OF_DATE", {
         "missing_refs": missing,
         "diverged_refs": diverged,
         "source_refs": len(source_refs),
         "target_refs": len(target_refs),
+        "target_private": target_repo.private,
     }
+
+
+def _classify_target_status(
+    repo: RepoInfo,
+    source_refs: dict[str, str],
+    target_repo: RepoInfo | None,
+    ctx: _AuditContext,
+) -> tuple[str, dict[str, Any]]:
+    if not source_refs:
+        return "EMPTY_SOURCE", {"source_refs": 0}
+    if target_repo is None:
+        return "MISSING_IN_TARGET", {"source_refs": len(source_refs)}
+    if repo.private and not target_repo.private:
+        return "ERROR", {
+            "target_private": False,
+            "visibility_mismatch": True,
+            "error": (
+                f"Private source repository '{repo.name}' cannot mirror to "
+                "public target repository."
+            ),
+        }
+    return _compare_target_refs(source_refs, target_repo, ctx)
 
 
 def _inspect_repo_against_target(
@@ -133,9 +154,7 @@ def _inspect_repo_against_target(
     )
     try:
         target_repo = target_client.get_repo(target_slug)
-        status, details = _classify_target_status(
-            source_refs, target_repo, ctx.refs_fetcher, ctx.git_timeout
-        )
+        status, details = _classify_target_status(repo, source_refs, target_repo, ctx)
         row: dict[str, Any] = {
             "repo": repo.name,
             "target": target_client.config.name,

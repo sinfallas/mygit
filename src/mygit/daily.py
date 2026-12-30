@@ -87,8 +87,17 @@ def _has_changes(
     return bool(res.stdout.strip())
 
 
+def _planned_up_remotes(repo: Path, *, all_remotes: bool) -> list[str]:
+    available = list_remotes(repo)
+    if not available:
+        return []
+    if all_remotes:
+        others = sorted(name for name in available if name != "origin")
+        return ["origin", *others] if "origin" in available else others
+    return ["origin"] if "origin" in available else sorted(available)[:1]
+
+
 def _planned_up(repo: Path, options: UpOptions) -> dict[str, Any]:
-    remotes = sorted(list_remotes(repo).keys())
     return {
         "repo": str(repo.resolve()),
         "status": "would_commit_and_push",
@@ -97,7 +106,7 @@ def _planned_up(repo: Path, options: UpOptions) -> dict[str, Any]:
         "tags": options.tags,
         "staged": options.staged,
         "all_branches": options.all_branches,
-        "remotes": remotes if options.all_remotes else remotes[:1],
+        "remotes": _planned_up_remotes(repo, all_remotes=options.all_remotes),
         "exit_code": int(ExitCode.OK),
     }
 
@@ -235,18 +244,26 @@ def wt_list(repo: Path, *, timeout_sec: int = 300) -> list[dict[str, Any]]:
     ]
 
 
+def _resolve_worktree_target(caller_dir: Path, raw_target: Path) -> Path:
+    expanded = raw_target.expanduser()
+    if expanded.is_absolute():
+        return expanded.resolve()
+    return (caller_dir / expanded).resolve()
+
+
 def wt_add(
     repo: Path, target_path: Path, branch: str, *, timeout_sec: int = 300
 ) -> dict[str, Any]:
     """Legacy-compatible wt-add <path> <branch> helper (REQ-005)."""
     root = require_git_repo_root(repo, timeout_sec=timeout_sec)
     safe_branch = _validate_ref_arg(branch, "branch")
+    resolved_target = _resolve_worktree_target(repo, target_path)
     run_git_checked(
-        ["worktree", "add", "--", str(target_path), safe_branch],
+        ["worktree", "add", "--", str(resolved_target), safe_branch],
         GitRunOptions(cwd=root, timeout_sec=timeout_sec),
     )
     return {
-        "path": str(target_path.resolve()),
+        "path": str(resolved_target),
         "branch": safe_branch,
         "status": "created",
     }
@@ -285,7 +302,7 @@ def create_worktree(
     target = (
         root.parent / f"{root.name}-{_safe_branch_slug(safe_branch)}"
         if opts.path == "auto"
-        else Path(opts.path).expanduser()
+        else _resolve_worktree_target(repo, Path(opts.path))
     )
     exists = _branch_exists(root, safe_branch, timeout_sec=opts.timeout_sec)
     cmd = _build_wt_create_cmd(safe_branch, target, opts.base, exists=exists)
@@ -310,12 +327,13 @@ def wt_rm(
 ) -> dict[str, Any]:
     """Remove a worktree safely (REQ-005)."""
     root = require_git_repo_root(repo, timeout_sec=timeout_sec)
+    resolved_target = _resolve_worktree_target(repo, target_path)
     cmd = ["worktree", "remove"]
     if force:
         cmd.append("--force")
-    cmd.extend(["--", str(target_path)])
+    cmd.extend(["--", str(resolved_target)])
     run_git_checked(cmd, GitRunOptions(cwd=root, timeout_sec=timeout_sec))
-    return {"path": str(target_path), "status": "removed"}
+    return {"path": str(resolved_target), "status": "removed"}
 
 
 def _merged_branches(repo: Path, *, timeout_sec: int = 300) -> set[str]:

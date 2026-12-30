@@ -26,7 +26,7 @@
 | :--- | :---: | :---: | :--- | :--- | :--- |
 | REQ-042 | MUST | RETIRED | `N/A` | `N/A` | Standalone Zensical config retired; consolidated into `tecno-consultores/docs-11x` |
 | REQ-043 | MUST | RETIRED | `N/A` | `N/A` | Standalone `llms.txt` generator retired; consolidated into `docs-11x` |
-| REQ-044 | MUST | PASS | `README.md:L5` | `tests/unit/test_docs_site.unit.py:L29` | Canonical `docs-11x.tecnoconsultores.net/mygit/` URLs across README, packaging & CLI + standalone site retired |
+| REQ-044 | MUST | PASS | `README.md:L5` | `tests/unit/test_docs_site.unit.py:L32` | Canonical `docs-11x.tecnoconsultores.net/mygit/` URLs across README, packaging & CLI + standalone site retired |
 | REQ-045 | MUST | RETIRED | `N/A` | `N/A` | Standalone `docker-compose.docs.yml` retired; consolidated into `docs-11x` |
 | REQ-046 | MUST | RETIRED | `N/A` | `N/A` | Local `site/` build output retired with standalone docs site |
 | REQ-047 | MUST | RETIRED | `N/A` | `N/A` | Markdown link/spec checks now enforced in `docs-11x` |

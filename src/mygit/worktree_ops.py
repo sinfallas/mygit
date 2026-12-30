@@ -189,7 +189,7 @@ def _ensure_no_symlink_chain(root: Path, rel_path: Path) -> None:
 
 
 def _read_seed_bytes_nofollow(src: Path, rel: str) -> tuple[bytes, int]:
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
         fd = os.open(src, flags)
     except OSError as exc:
@@ -218,11 +218,14 @@ def _atomic_write_bytes(dst: Path, raw: bytes, mode: int) -> None:
     try:
         os.fchmod(fd, mode)
         with os.fdopen(fd, "wb") as handle:
+            fd = -1
             handle.write(raw)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(tmp_name, dst)
     except BaseException:
+        if fd >= 0:
+            os.close(fd)
         Path(tmp_name).unlink(missing_ok=True)
         raise
 
@@ -239,6 +242,18 @@ def _copy_seed_file(src: Path, target_wt: Path, rel: str) -> None:
     _atomic_write_bytes(dst, raw, mode)
 
 
+def validate_worktree_seed_plan(
+    source_repo: Path,
+    safety: SafetyConfig,
+    options: WorktreeSeedOptions,
+) -> list[tuple[str, Path | None]]:
+    """Validate copy_files paths, symlinks, and secrets before mutating worktrees."""
+    return [
+        (rel, _resolve_plan_entry(source_repo, rel, safety, options))
+        for rel in _dedupe_copy_files(options.copy_files)
+    ]
+
+
 def seed_worktree_files(
     source_repo: Path,
     target_wt: Path,
@@ -246,10 +261,7 @@ def seed_worktree_files(
     options: WorktreeSeedOptions,
 ) -> dict[str, list[str]]:
     """Copy opted-in repository-relative files into a worktree safely (REQ-029)."""
-    planned: list[tuple[str, Path | None]] = [
-        (rel, _resolve_plan_entry(source_repo, rel, safety, options))
-        for rel in _dedupe_copy_files(options.copy_files)
-    ]
+    planned = validate_worktree_seed_plan(source_repo, safety, options)
     copied: list[str] = []
     skipped_missing: list[str] = []
     for rel, src in planned:

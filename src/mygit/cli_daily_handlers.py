@@ -26,6 +26,7 @@ from mygit.daily import (
     wt_rm,
 )
 from mygit.errors import ConfigError, ExitCode
+from mygit.git_runner import require_git_repo_root
 from mygit.human_views import format_batch_human, format_single_up_human
 from mygit.remotes import (
     PushOptions,
@@ -35,7 +36,11 @@ from mygit.remotes import (
 )
 from mygit.reporting import CommandOutcome, apply_quiet_ok
 from mygit.safety import ensure_writable
-from mygit.worktree_ops import WorktreeSeedOptions, seed_worktree_files
+from mygit.worktree_ops import (
+    WorktreeSeedOptions,
+    seed_worktree_files,
+    validate_worktree_seed_plan,
+)
 
 HandlerFn = Callable[[argparse.Namespace, AppConfig, Path], CommandOutcome]
 
@@ -209,22 +214,26 @@ def _wt_create_cmd(
     args: argparse.Namespace, config: AppConfig, cwd: Path
 ) -> CommandOutcome:
     ensure_writable(config.safety, "wt create")
+    timeout = config.defaults.git_timeout_sec
+    root = require_git_repo_root(cwd, timeout_sec=timeout)
+    seed_files = (*config.worktree.copy_files, *tuple(args.copy_file))
+    seed_opts = WorktreeSeedOptions(
+        copy_files=seed_files, allow_risky=bool(args.allow_risky)
+    )
+    if seed_files:
+        validate_worktree_seed_plan(root, config.safety, seed_opts)
     data = create_worktree(
         cwd,
         args.branch,
         WorktreeCreateOptions(
             base=args.base,
             path=args.path,
-            timeout_sec=config.defaults.git_timeout_sec,
+            timeout_sec=timeout,
         ),
     )
-    seed_files = (*config.worktree.copy_files, *tuple(args.copy_file))
     if seed_files:
-        opts = WorktreeSeedOptions(
-            copy_files=seed_files, allow_risky=bool(args.allow_risky)
-        )
         data["seeded"] = seed_worktree_files(
-            cwd, Path(data["path"]), config.safety, opts
+            root, Path(data["path"]), config.safety, seed_opts
         )
     return CommandOutcome(
         command="wt create", data=data, human_lines=[f"Worktree: {data['path']}"]

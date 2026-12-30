@@ -20,17 +20,19 @@ TOKEN_CMD_TIMEOUT_SEC = 10
 def _read_token_file(path: Path) -> str:
     expanded = path.expanduser()
     try:
-        content, mode = read_regular_nofollow(expanded)
+        content, _ = read_regular_nofollow(
+            expanded, reject_mode_mask=0o077, mode_label="token_file"
+        )
     except OSError as exc:
         raise AuthNetworkError(
             f"Configured token_file does not exist or is invalid: {expanded}",
             hint="Create a regular token file with mode 0600 or update config.toml.",
         ) from exc
-    if mode & 0o077:
+    except UnicodeDecodeError as exc:
         raise ConfigError(
-            f"Insecure permissions on token_file {expanded} ({oct(mode)}): expected 0600.",
-            hint=f"Run: chmod 600 {expanded}",
-        )
+            f"Configured token_file is not valid UTF-8: {expanded}",
+            hint="Store a plain UTF-8 token in token_file with mode 0600.",
+        ) from exc
     token = content.strip().splitlines()
     return token[0].strip() if token else ""
 
@@ -66,7 +68,7 @@ def _run_token_cmd(cmd: tuple[str, ...]) -> str:
         )
     completed = _exec_token_subprocess(executable, cmd)
     if completed.returncode != 0:
-        detail = redact_secrets(completed.stderr.strip()[:160])
+        detail = redact_secrets(completed.stderr.strip())[:160]
         suffix = f": {detail}" if detail else ""
         raise AuthNetworkError(
             f"token_cmd exited with status {completed.returncode}{suffix}.",

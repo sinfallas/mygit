@@ -128,6 +128,27 @@ def list_reserved_versions(repo: Path, prefix: str = "v") -> set[SemVer]:
     return reserved
 
 
+def list_remote_reserved_versions(
+    repo: Path, remote: str, prefix: str = "v", *, timeout_sec: int = 300
+) -> tuple[set[SemVer], list[str]]:
+    """Inspect remote tags and release branches read-only via git ls-remote."""
+    res = run_git(
+        ["ls-remote", "--heads", "--tags", "--", remote],
+        GitRunOptions(cwd=repo, timeout_sec=timeout_sec),
+    )
+    if res.returncode != 0:
+        return set(), [f"Could not fetch from '{remote}'; using local refs."]
+    reserved: set[SemVer] = set()
+    for raw in res.stdout.splitlines():
+        parts = raw.strip().split("\t", 1)
+        if len(parts) != 2 or parts[1].endswith("^{}"):
+            continue
+        ver = _extract_ref_version(parts[1], prefix)
+        if ver is not None:
+            reserved.add(ver)
+    return reserved, []
+
+
 def find_next_available_version(
     from_ver: SemVer, bump_kind: str, step: int, reserved: set[SemVer]
 ) -> tuple[SemVer, list[SemVer]]:
@@ -155,6 +176,7 @@ __all__ = [
     "find_next_available_version",
     "find_previous_semver_tag",
     "format_semver",
+    "list_remote_reserved_versions",
     "list_reserved_versions",
     "list_semver_tags",
     "parse_release_branch",

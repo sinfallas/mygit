@@ -4,6 +4,20 @@ All notable changes to **mygit** are documented in this file (Keep a Changelog /
 
 ## [Unreleased]
 
+### Security
+- **Convergence Round 1 Hardening (`REQ-002`, `REQ-008`, `REQ-023`, `REQ-050`, `REQ-052`, `REQ-055`, `REQ-056`, `REQ-059`):**
+  - Blocked SSRF/cloud-metadata bypasses via RFC 6052 NAT64 (`64:ff9b::/96`), IPv4-translated (`::ffff:0:0/96`), multicast, and unspecified IPs in `http_client.py`, handled out-of-range/non-numeric URL ports fail-closed (`AuthNetworkError`), and redacted secrets BEFORE truncation slicing in `http_client.py` (`[:200]`) and `tokens.py` (`[:160]`).
+  - Eliminated fail-open `bool()` API coercions (`SEC-12`) across `GitHubProvider`, `ForgejoProvider`, `BitbucketProvider`, and `GitLabProvider` via fail-closed `parse_api_bool` (defaulting missing/null `private`/`is_private` to `True`) and strict JSON object/list shape checks; blocked symlink roots/targets in `LocalBareProvider.create_repo()`.
+  - Wired `configured_token_envs(config)` into CLI subprocess environment stripping (`scoped_extra_strip_env` in `fs_safety.py`, inherited across worker threads and hooks); enforced `0600` mode checks on `token_file` and `config.toml` BEFORE reading/decoding bytes (`O_NOFOLLOW | O_NONBLOCK`) and handled non-UTF-8 files as `ConfigError` (`exit 2`).
+  - Hardened `safety_staged.py` with `--literal-pathspecs` so glob metacharacters in staged filenames cannot bypass `symlink_escape` checks, and skipped staged Git submodules (`mode 160000`) cleanly.
+
+### Fixed
+- **Read-Only Release Planning, Push Isolation, Worktrees, Mirror Audit, Packaging & Cleanup (`REQ-004`, `REQ-006`, `REQ-009`, `REQ-017`, `REQ-029`, `REQ-036`, `REQ-053`):**
+  - Switched `release plan` and `--dry-run` `release start`/`tag` remote ref checks to read-only `git ls-remote --heads --tags` (`0` `.git/` writes under `MYGIT_READ_ONLY=1` or `--dry-run`).
+  - Isolated per-remote push timeouts (`MyGitError`) in `remotes.py` so multi-remote pushes continue remaining remotes, persist failed remotes for `--retry-failed`, and return `ExitCode.PARTIAL_FAILURE` (`5`).
+  - Fixed `up --dry-run` remote ordering to prefer `origin`, resolved relative worktree paths consistently from subdirectories (`daily.py`), pre-validated `copy_files` before creating branches/worktrees (`cli_daily_handlers.py`), checked `git status` exit codes and unborn branch names in `context.py`, and flagged private-source to public-target mismatches in `mirror status` as `ERROR` (`visibility_mismatch`).
+  - Fixed Ubuntu Launchpad PPA `dh_auto_test` build dependencies (`git`, `openssl` `<!nocheck>`) and `override_dh_auto_test` in `debian/control` & `debian/rules`; fixed `scripts/limpieza.sh` container working-dir matching so sibling repositories (`mygit-lab`) are never touched, fixed `bin`/`obj` cleanup order and Alpine virtualenv pruning, and upgraded `.github/workflows/qa-11x-pr.yml` FINOS CALM referential & governance validation.
+
 ## [2.6.0] - 2026-12-27
 
 ### Security

@@ -22,6 +22,7 @@ from mygit.git_runner import (
     require_git_repo_root,
     resolve_git_dir,
     run_git,
+    run_git_checked,
 )
 from mygit.version import SCHEMA_VERSION, __version__
 
@@ -265,11 +266,20 @@ def _stash_count(repo: Path, timeout_sec: int = 300) -> int:
     return len([line for line in res.stdout.splitlines() if line.strip()])
 
 
-def _head_info(repo: Path, timeout_sec: int) -> tuple[str, str]:
+def _unborn_branch_from_header(header: str) -> str:
+    for marker in ("## No commits yet on ", "## Initial commit on "):
+        if header.startswith(marker):
+            return header.removeprefix(marker).split("...", 1)[0].strip()
+    return ""
+
+
+def _head_info(repo: Path, timeout_sec: int, header: str = "") -> tuple[str, str]:
     opts = GitRunOptions(cwd=repo, timeout_sec=timeout_sec)
     branch_res = run_git(["rev-parse", "--abbrev-ref", "HEAD"], opts)
     head_res = run_git(["rev-parse", "--short", "HEAD"], opts)
     branch = branch_res.stdout.strip() if branch_res.returncode == 0 else ""
+    if not branch:
+        branch = _unborn_branch_from_header(header)
     head = head_res.stdout.strip() if head_res.returncode == 0 else ""
     return branch, head
 
@@ -352,7 +362,7 @@ def collect_repo_context(
     """Collect compact <= 4096 byte repository snapshot (REQ-016)."""
     timeout = options.timeout_sec if options is not None else 300
     root = require_git_repo_root(repo, timeout_sec=timeout)
-    status_res = run_git(
+    status_res = run_git_checked(
         ["status", "-b", "--porcelain=v1"],
         GitRunOptions(cwd=root, timeout_sec=timeout),
     )
@@ -360,7 +370,7 @@ def collect_repo_context(
     header = lines[0] if lines else ""
     ahead, behind = _parse_ahead_behind(header)
     counts = _parse_porcelain_counts(lines[1:])
-    branch, head = _head_info(root, timeout)
+    branch, head = _head_info(root, timeout, header)
     payload: dict[str, Any] = {
         "repo": str(root),
         "branch": branch,
