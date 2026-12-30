@@ -64,7 +64,10 @@ def _marker_span(text: str) -> tuple[int, int] | None:
         return None
     end = text.find(AGENT_MARKER_END, start + len(AGENT_MARKER_START))
     if end < 0:
-        return None
+        raise ConfigError(
+            "Malformed agent-init block: found start marker without matching end marker.",
+            hint=f"Restore or remove '{AGENT_MARKER_START}' before running agent-init --write.",
+        )
     return start, end + len(AGENT_MARKER_END)
 
 
@@ -73,7 +76,7 @@ def _check_file(path: Path, fmt: str) -> dict[str, Any]:
     try:
         raw, _ = read_regular_nofollow(path)
         present = _marker_span(raw) is not None
-    except OSError:
+    except (OSError, UnicodeDecodeError, ConfigError):
         present = False
     exit_code = int(ExitCode.OK) if present else int(ExitCode.PARTIAL_FAILURE)
     return {
@@ -107,6 +110,10 @@ def _write_snippet_file(path: Path, snippet: str) -> str:
         raise ConfigError(
             f"Refusing to write agent snippet to non-regular or symlink path: {path}"
         ) from exc
+    except UnicodeDecodeError as exc:
+        raise ConfigError(
+            f"Refusing to write agent snippet to non-UTF-8 file: {path}"
+        ) from exc
     merged, status = _merge_snippet(existing, snippet)
     if status != "unchanged":
         atomic_write_text(path, merged, mode=mode)
@@ -117,16 +124,17 @@ def run_agent_init(options: AgentInitOptions, safety: SafetyConfig) -> dict[str,
     """Generate, check, or idempotently write an AI agent snippet (REQ-033)."""
     snippet = build_agent_snippet(options.fmt)
     bytes_len = len(snippet.encode("utf-8"))
+    target = options.write_path.expanduser() if options.write_path is not None else None
     if options.check:
-        if options.write_path is None:
+        if target is None:
             raise ConfigError("Pass --write PATH with --check.")
-        return _check_file(options.write_path, options.fmt)
-    if options.write_path is not None:
+        return _check_file(target, options.fmt)
+    if target is not None:
         ensure_writable(safety, "agent-init --write")
-        status = _write_snippet_file(options.write_path, snippet)
+        status = _write_snippet_file(target, snippet)
         return {
             "format": options.fmt,
-            "path": str(options.write_path),
+            "path": str(target),
             "status": status,
             "bytes": bytes_len,
             "exit_code": int(ExitCode.OK),

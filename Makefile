@@ -35,7 +35,7 @@ qa-live-smoke:
 	@docker run --rm --restart=no --read-only --cap-drop=ALL --security-opt=no-new-privileges:true \
 		--memory=512m --pids-limit=128 --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64M \
 		-u "$(QA_UID):$(QA_GID)" \
-		-e HOME=/tmp -e PYTHONPATH=/app/src -e MYGIT_LIVE_TEST="$${MYGIT_LIVE_TEST:-0}" -e MYGIT_GITHUB_TOKEN="$${MYGIT_GITHUB_TOKEN:-}" \
+		-e HOME=/tmp -e PYTHONPATH=/app/src -e MYGIT_LIVE_TEST="$${MYGIT_LIVE_TEST:-0}" -e MYGIT_GITHUB_TOKEN \
 		-v "$(PROJECT_DIR):/app:ro" -w /app sinfallas/base-python-uv:3.15@sha256:f6a7cb6b8944065617848b8fe875580e75e0296c318fff4a0465b89f1390610c \
 		pytest -q --tb=short -o cache_dir=/tmp/pytest-cache -m live --no-cov tests/live/sandbox_github.live.py
 

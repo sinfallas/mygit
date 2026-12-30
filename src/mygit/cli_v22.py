@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 from typing import Any
 
@@ -158,13 +159,23 @@ def handle_workspace(
     return outcome
 
 
+def _resolve_timer_config_path(args: argparse.Namespace) -> Path | None:
+    raw = args.config
+    if raw is None:
+        env_cfg = os.environ.get("MYGIT_CONFIG", "").strip()
+        raw = Path(env_cfg) if env_cfg else None
+    if raw is None:
+        return None
+    return Path(raw).expanduser().resolve()
+
+
 def _timer_install_cmd(args: argparse.Namespace, config: AppConfig) -> CommandOutcome:
     opts = TimerInstallOptions(
         on_calendar=str(args.on_calendar),
         pipeline=str(args.pipeline),
         unit_dir=args.unit_dir,
         dry_run=bool(args.dry_run),
-        config_path=args.config,
+        config_path=_resolve_timer_config_path(args),
     )
     data = timer_install(opts, config.safety)
     return CommandOutcome(

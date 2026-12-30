@@ -51,13 +51,58 @@
           ]
         },
         {
+          "source": "src/mygit/http_client.py",
+          "forbidden": [
+            "src/mygit/cli.py",
+            "src/mygit/providers",
+            "src/mygit/mirror.py",
+            "src/mygit/daily.py",
+            "src/mygit/release.py"
+          ]
+        },
+        {
+          "source": "src/mygit/git_runner.py",
+          "forbidden": [
+            "src/mygit/cli.py",
+            "src/mygit/providers",
+            "src/mygit/mirror.py",
+            "src/mygit/daily.py",
+            "src/mygit/release.py"
+          ]
+        },
+        {
+          "source": "src/mygit/tokens.py",
+          "forbidden": [
+            "src/mygit/cli.py",
+            "src/mygit/providers",
+            "src/mygit/mirror.py",
+            "src/mygit/daily.py",
+            "src/mygit/release.py"
+          ]
+        },
+        {
+          "source": "src/mygit/safety.py",
+          "forbidden": [
+            "src/mygit/cli.py",
+            "src/mygit/providers",
+            "src/mygit/mirror.py",
+            "src/mygit/daily.py",
+            "src/mygit/release.py"
+          ]
+        },
+        {
           "source": "src/mygit/providers",
           "forbidden": [
             "src/mygit/cli.py",
+            "src/mygit/cli_parser.py",
             "src/mygit/cli_daily_handlers.py",
             "src/mygit/cli_v22.py",
             "src/mygit/cli_release.py",
             "src/mygit/mirror.py",
+            "src/mygit/mirror_audit.py",
+            "src/mygit/workspace.py",
+            "src/mygit/notifications.py",
+            "src/mygit/upgrade.py",
             "src/mygit/daily.py",
             "src/mygit/release.py",
             "src/mygit/timer.py"

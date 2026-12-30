@@ -67,8 +67,13 @@ def _resolve_mygit_bin(options: TimerInstallOptions) -> str:
 
 
 def _escape_systemd_arg(value: str) -> str:
-    escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
-    if any(ch in value for ch in (" ", "\t", '"', "'", "\\")):
+    escaped = (
+        value.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("%", "%%")
+        .replace("$", "$$")
+    )
+    if any(ch in value for ch in (" ", "\t", '"', "'", "\\", ";")):
         return f'"{escaped}"'
     return escaped
 

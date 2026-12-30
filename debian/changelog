@@ -16,7 +16,7 @@ mygit (2.6.0-1) unstable; urgency=medium
     sections and strict ref errors, 1h update-notice negative cache, and
     idempotent timer remove.
   * Upgrade QA-11X Enterprise governance to v3.27.0, expand blocking mutmut
-    mutation gate to 8 core security/reliability modules (MSI >= 80%), enforce
+    mutation gate to 9 core security/reliability modules (MSI >= 80%), enforce
     kcov >= 75% and shfmt/shellcheck across all shell scripts, and declare
     POSIX (Linux/macOS) packaging metadata with Ubuntu 24.04 setuptools>=68
     compatibility.

@@ -56,8 +56,8 @@ def test_req_044_readme_packaging_and_cli_use_canonical_docs_11x_urls() -> None:
     assert CANONICAL_LLMS_TXT in build_agent_snippet("agents-md")
 
 
-def test_req_044_standalone_docs_site_retired_and_zero_github_actions() -> None:
-    """REQ-044: Legacy Zensical/Cloudflare files are removed and zero GH Actions exist."""
+def test_req_044_standalone_docs_site_retired_and_zero_docs_workflows() -> None:
+    """REQ-044: Legacy Zensical/Cloudflare files and docs/pages workflows are removed."""
     for rel in RETIRED_STANDALONE_PATHS:
         assert not (REPO_ROOT / rel).exists(), (
             f"Retired docs artifact still present: {rel}"

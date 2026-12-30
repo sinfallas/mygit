@@ -464,7 +464,7 @@ def test_timer_install_dry_run_and_real_install(tmp_path: Path) -> None:
 def test_timer_install_fallbacks_when_systemctl_unavailable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-035: container/no-systemd fallback writes units with exit 0."""
+    """REQ-035: container/no-systemd fallback writes units with ExitCode.PARTIAL_FAILURE (5)."""
     unit_dir = tmp_path / "no-systemd"
 
     def raise_fnf(*_args: Any, **_kwargs: Any) -> Any:

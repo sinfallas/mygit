@@ -67,7 +67,7 @@ load_token_file() {
     exit 2
   fi
   local perms
-  perms="$(stat -c '%a' "$file_path")"
+  perms="$(stat -c '%a' "$file_path" 2>/dev/null || stat -f '%Lp' "$file_path" 2>/dev/null || echo '777')"
   if [ $((8#$perms & 8#077)) -ne 0 ]; then
     echo "Error: Insecure permissions ($perms) on $file_path. Run: chmod 600 $file_path" >&2
     exit 2

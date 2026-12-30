@@ -378,7 +378,7 @@ fi
 
 LOCAL_CLEAN_HOOK="${REPO_ROOT}/.agents/limpieza.local.sh"
 if [ -f "${LOCAL_CLEAN_HOOK}" ] && [ ! -L "${LOCAL_CLEAN_HOOK}" ] && [ -O "${LOCAL_CLEAN_HOOK}" ]; then
-  local_mode="$(stat -c '%a' "${LOCAL_CLEAN_HOOK}" 2>/dev/null || echo '777')"
+  local_mode="$(stat -c '%a' "${LOCAL_CLEAN_HOOK}" 2>/dev/null || stat -f '%Lp' "${LOCAL_CLEAN_HOOK}" 2>/dev/null || echo '777')"
   if [ $((8#${local_mode} & 8#022)) -eq 0 ]; then
     # shellcheck source=/dev/null
     . "${LOCAL_CLEAN_HOOK}"

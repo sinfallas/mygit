@@ -119,6 +119,13 @@ def _execute_git_clone(repo: RepoInfo, dest: Path, timeout_sec: int) -> dict[str
     }
 
 
+def _resolve_clone_dest(target_dir: Path, repo_name: str) -> Path:
+    raw_dest = target_dir / repo_name
+    if raw_dest.is_symlink():
+        raise ConfigError(f"Refusing to clone into symlink path: {raw_dest}")
+    return safe_repo_child_path(target_dir, repo_name)
+
+
 def _clone_single_repo(
     repo: RepoInfo,
     target_dir: Path,
@@ -126,7 +133,7 @@ def _clone_single_repo(
     timeout_sec: int,
 ) -> dict[str, Any]:
     try:
-        dest = safe_repo_child_path(target_dir, repo.name)
+        dest = _resolve_clone_dest(target_dir, repo.name)
     except MyGitError as exc:
         return {
             "repo": repo.name,

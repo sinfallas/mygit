@@ -298,10 +298,32 @@ def _load_cli_config(args: argparse.Namespace) -> AppConfig:
         raise
 
 
+_SUBACTION_ATTRS: dict[str, tuple[str, str]] = {
+    "mirror": ("mirror", "mirror_action"),
+    "remotes": ("remotes", "remotes_action"),
+    "wt": ("wt", "wt_action"),
+    "workspace": ("workspace", "workspace_action"),
+    "timer": ("timer", "timer_action"),
+    "release": ("release", "release_action"),
+    "rel": ("release", "release_action"),
+}
+
+
+def _resolve_command_label(args: argparse.Namespace) -> str:
+    cmd = str(args.command)
+    spec = _SUBACTION_ATTRS.get(cmd)
+    if spec is None:
+        return cmd
+    prefix, attr = spec
+    sub = getattr(args, attr, None)
+    return f"{prefix} {sub}" if sub else prefix
+
+
 def _dispatch_parsed(
     args: argparse.Namespace, cwd: Path
 ) -> tuple[CommandOutcome, bool]:
     read_only = False
+    cmd_label = _resolve_command_label(args)
     try:
         config = _load_cli_config(args)
         read_only = config.safety.read_only
@@ -309,7 +331,10 @@ def _dispatch_parsed(
         with scoped_extra_strip_env(configured_token_envs(config)):
             return handler(args, config, cwd), read_only
     except MyGitError as exc:
-        return outcome_from_error(str(args.command), exc), read_only
+        return outcome_from_error(cmd_label, exc), read_only
+    except (OSError, ValueError) as exc:
+        wrapped = MyGitError(str(exc), code=ExitCode.GENERIC_ERROR)
+        return outcome_from_error(cmd_label, wrapped), read_only
 
 
 def _maybe_emit_update_notice(

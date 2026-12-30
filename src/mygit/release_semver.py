@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 from mygit.errors import ConfigError
-from mygit.git_runner import GitRunOptions, run_git
+from mygit.git_runner import GitRunOptions, run_git, run_git_checked
 
 SemVer = tuple[int, int, int]
 
@@ -96,9 +96,13 @@ def _extract_ref_version(refname: str, prefix: str) -> SemVer | None:
     return parsed[1] if parsed is not None else None
 
 
-def list_semver_tags(repo: Path, prefix: str = "v") -> list[tuple[SemVer, str]]:
+def list_semver_tags(
+    repo: Path, prefix: str = "v", *, timeout_sec: int = 300
+) -> list[tuple[SemVer, str]]:
     """Return all SemVer tags in repo sorted ascending by version."""
-    res = run_git(["tag", "--list"], GitRunOptions(cwd=repo))
+    res = run_git_checked(
+        ["tag", "--list"], GitRunOptions(cwd=repo, timeout_sec=timeout_sec)
+    )
     tags: list[tuple[SemVer, str]] = []
     for raw in res.stdout.splitlines():
         name = raw.strip()
@@ -108,9 +112,11 @@ def list_semver_tags(repo: Path, prefix: str = "v") -> list[tuple[SemVer, str]]:
     return sorted(tags, key=lambda item: item[0])
 
 
-def list_reserved_versions(repo: Path, prefix: str = "v") -> set[SemVer]:
+def list_reserved_versions(
+    repo: Path, prefix: str = "v", *, timeout_sec: int = 300
+) -> set[SemVer]:
     """Collect versions reserved across tags, local branches, and remote branches."""
-    res = run_git(
+    res = run_git_checked(
         [
             "for-each-ref",
             "--format=%(refname)",
@@ -118,7 +124,7 @@ def list_reserved_versions(repo: Path, prefix: str = "v") -> set[SemVer]:
             "refs/heads",
             "refs/remotes",
         ],
-        GitRunOptions(cwd=repo),
+        GitRunOptions(cwd=repo, timeout_sec=timeout_sec),
     )
     reserved: set[SemVer] = set()
     for raw in res.stdout.splitlines():

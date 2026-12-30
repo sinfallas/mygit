@@ -86,7 +86,8 @@ def discover_source_repos(
 ) -> list[RepoInfo]:
     """List and filter repositories from the source provider (REQ-008, REQ-027)."""
     if not source_client.supports_api and repo_filter:
-        return [_build_direct_ssh_repo(source_client.config, repo_filter)]
+        direct = _build_direct_ssh_repo(source_client.config, repo_filter)
+        return filter_repos([direct], pipeline)
     filtered = filter_repos(source_client.list_repos(), pipeline)
     return _filter_by_repo_name(filtered, repo_filter)
 

@@ -36,7 +36,9 @@ junit.xml
 /reports/
 /target/
 sbom*.cdx.json
+sbom.cyclonedx.json*
 cbom*.cdx.json
+cbom.cyclonedx.json*
 release-readiness.*
 qa-11x-last-failure.json
 graphify-out/

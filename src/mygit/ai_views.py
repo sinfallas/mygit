@@ -70,7 +70,17 @@ def _is_ignored_lockfile(rel_path: str) -> bool:
 def _build_diff_base_args(
     extra: list[str], *, staged: bool, base: str | None
 ) -> list[str]:
-    args = ["-c", "core.quotePath=false", "diff", *extra]
+    args = [
+        "-c",
+        "core.quotePath=false",
+        "-c",
+        "diff.noprefix=false",
+        "-c",
+        "diff.mnemonicPrefix=false",
+        "diff",
+        "--no-renames",
+        *extra,
+    ]
     if staged:
         args.append("--cached")
     if base:
@@ -246,7 +256,7 @@ def _list_untracked_paths(repo: Path, *, timeout_sec: int = 300) -> list[str]:
     )
     if res.returncode != 0:
         return []
-    return sorted(p.strip() for p in res.stdout.splitlines() if p.strip())
+    return sorted(p for p in res.stdout.splitlines() if p)
 
 
 def _collect_untracked_files(
@@ -296,6 +306,8 @@ def _run_diff_numstat(root: Path, options: DiffSummaryOptions) -> str:
     numstat_args = _build_diff_base_args(
         ["--numstat"], staged=options.staged, base=options.base
     )
+    if options.base:
+        numstat_args.append("--")
     res = run_git(
         numstat_args, GitRunOptions(cwd=root, timeout_sec=options.timeout_sec)
     )

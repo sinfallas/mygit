@@ -61,6 +61,15 @@ def enrich_worktree_entry(
     entry: dict[str, Any], *, timeout_sec: int = 300
 ) -> dict[str, Any]:
     """Enrich a parsed worktree entry with dirty/ahead/behind status (REQ-029)."""
+    if entry.get("bare"):
+        return {
+            **entry,
+            "dirty": False,
+            "ahead": 0,
+            "behind": 0,
+            "counts": {"staged": 0, "unstaged": 0, "untracked": 0},
+            "missing": False,
+        }
     wt_path = _resolve_existing_dir(str(entry.get("path", "")))
     if wt_path is None:
         return {**entry, **_missing_worktree_fields()}

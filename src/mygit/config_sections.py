@@ -19,6 +19,7 @@ from mygit.config_validation import (
     as_strict_str,
     validate_allowed_keys,
     validate_repo_slug,
+    validate_safe_identifier,
 )
 from mygit.errors import ConfigError
 
@@ -107,7 +108,7 @@ def parse_notifications(
     raw: Any, url_validator: Callable[[str, str, bool], None]
 ) -> NotificationsConfig:
     """Parse and validate optional [notifications] TOML section."""
-    if not raw:
+    if raw is None:
         return NotificationsConfig()
     table = require_table("notifications", raw)
     validate_allowed_keys("[notifications]", table, _NOTIFICATION_KEYS)
@@ -144,26 +145,34 @@ def parse_notifications(
 
 def parse_worktree(raw: Any) -> WorktreeConfig:
     """Parse and validate optional [worktree] TOML section."""
-    if not raw:
+    if raw is None:
         return WorktreeConfig()
     table = require_table("worktree", raw)
     validate_allowed_keys("[worktree]", table, _WORKTREE_KEYS)
     return WorktreeConfig(copy_files=as_str_tuple(table.get("copy_files"), ()))
 
 
+def _validate_release_branches(branches: tuple[str, ...]) -> None:
+    if not branches or any(not item.strip() for item in branches):
+        raise ConfigError("release.base_branches must contain non-empty branch names.")
+
+
 def parse_release(raw: Any) -> ReleaseConfig:
     """Parse and validate optional [release] TOML section."""
-    if not raw:
+    if raw is None:
         return ReleaseConfig()
     table = require_table("release", raw)
     validate_allowed_keys("[release]", table, _RELEASE_KEYS)
     branches = as_str_tuple(table.get("base_branches"), DEFAULT_RELEASE_BASE_BRANCHES)
     remote = as_strict_str("release.remote", table.get("remote"), "origin")
     tag_prefix = as_strict_str("release.tag_prefix", table.get("tag_prefix"), "v")
-    if not all((branches, remote, tag_prefix)):
+    _validate_release_branches(branches)
+    if not remote or not tag_prefix:
         raise ConfigError(
             "release.base_branches, release.remote, and release.tag_prefix must be non-empty."
         )
+    validate_safe_identifier(remote, "release.remote")
+    validate_safe_identifier(tag_prefix, "release.tag_prefix")
     return ReleaseConfig(base_branches=branches, remote=remote, tag_prefix=tag_prefix)
 
 

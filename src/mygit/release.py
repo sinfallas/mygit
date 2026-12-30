@@ -391,11 +391,19 @@ def _compose_tag_notes(
     return base_tag, body
 
 
-def _invoke_git_editor(repo: Path, notes_path: Path) -> None:
-    editor_res = run_git_checked(["var", "GIT_EDITOR"], GitRunOptions(cwd=repo))
-    cmd = shlex.split(editor_res.stdout.strip())
+def _parse_editor_command(raw_editor: str) -> list[str]:
+    try:
+        cmd = shlex.split(raw_editor.strip())
+    except ValueError as exc:
+        raise ConfigError(f"Malformed GIT_EDITOR command: {exc}") from exc
     if not cmd:
         raise ConfigError("GIT_EDITOR resolved to an empty command.")
+    return cmd
+
+
+def _invoke_git_editor(repo: Path, notes_path: Path) -> None:
+    editor_res = run_git_checked(["var", "GIT_EDITOR"], GitRunOptions(cwd=repo))
+    cmd = _parse_editor_command(editor_res.stdout)
     try:
         completed = subprocess.run(  # noqa: S603  # nosec B603
             [*cmd, str(notes_path)],

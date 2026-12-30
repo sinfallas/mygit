@@ -93,6 +93,16 @@ class GitLabProvider(ProviderClient):
         )
         return {"username": str(data.get("username", "")), "provider": self.config.name}
 
+    def _next_gitlab_page(self, headers: dict[str, str]) -> str:
+        raw_next = headers.get("x-next-page", "").strip()
+        if not raw_next:
+            return ""
+        if not raw_next.isdigit() or int(raw_next) < 1:
+            raise AuthNetworkError(
+                f"Provider '{self.config.name}' returned invalid X-Next-Page header."
+            )
+        return raw_next
+
     def _collect_paginated(self, base_endpoint: str) -> list[RepoInfo]:
         repos: list[RepoInfo] = []
         page = "1"
@@ -111,7 +121,7 @@ class GitLabProvider(ProviderClient):
                 self.config.name,
             )
             repos.extend(self._to_repo_info(item) for item in data)
-            page = resp.headers.get("x-next-page", "").strip()
+            page = self._next_gitlab_page(resp.headers)
         return repos
 
     def list_repos(self) -> list[RepoInfo]:
@@ -121,12 +131,14 @@ class GitLabProvider(ProviderClient):
             f"{self._api_base}/groups/{encoded_ns}/projects"
             "?per_page=1&include_subgroups=false"
         )
-        probe_resp, _ = self._raw_request("GET", group_probe)
+        probe_resp, token = self._raw_request("GET", group_probe)
         if probe_resp.status == 200:
             endpoint = (
                 f"{self._api_base}/groups/{encoded_ns}/projects?include_subgroups=false"
             )
             return self._collect_paginated(endpoint)
+        if probe_resp.status != 404:
+            ensure_http_ok(probe_resp, provider_name=self.config.name, secrets=(token,))
         user_endpoint = f"{self._api_base}/users/{encoded_ns}/projects"
         return self._collect_paginated(user_endpoint)
 

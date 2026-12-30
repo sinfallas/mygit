@@ -2,7 +2,7 @@
 
 - **QA-11X Tier:** `enterprise` (`QA-11X v3.27.0`)
 - **Detected Stacks:** `python, bash-scripts` (pure Python 3.11+ stdlib on POSIX + POSIX/Bash tooling)
-- **Rule Zero & PR CI Parity:** All linters, type checks, security scanners, mutation tests, and BATS suites execute inside non-root ephemeral Docker containers (`sinfallas/base-python-uv:3.15`, `sinfallas/base-bash-qa`, `aquasec/trivy:0.76.2`, `--rm --restart=no --network none`, serialized 1 container at a time). Pull requests execute the exact same verification gates via `.github/workflows/qa-11x-pr.yml` (with `.github/CODEOWNERS`).
+- **Rule Zero & PR CI Parity:** All linters, type checks, security scanners, mutation tests, and BATS suites execute inside non-root ephemeral Docker containers (`sinfallas/base-python-uv:3.15` and `sinfallas/base-bash-qa` strictly offline with `--rm --restart=no --network none`, plus `aquasec/trivy:0.76.2` via `./scripts/auditar-infra.sh` / `./scripts/generar-sbom-cyclonedx.sh`, serialized 1 container at a time). Pull requests execute the exact same verification gates via `.github/workflows/qa-11x-pr.yml` (with `.github/CODEOWNERS`).
 
 ## Verification Commands
 - `make qa-lint` / `run_ephemeral_qa(stage="lint")`: fail-closed `./scripts/verificar-secretos.sh`, `ruff check`, `ruff format --check` (`src/`, `tests/`, `mutmut_gates.py`), `mypy --strict`, Radon Grade A CC/MI (`<= 5` / `>= 20`), and `bandit`.

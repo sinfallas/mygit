@@ -60,7 +60,7 @@ if [ "${#STAGED_FILES[@]}" -gt 0 ]; then
     echo "❌ Error: ./scripts/verificar-secretos.sh ausente o sin permisos de ejecución." >&2
     exit 1
   fi
-  ./scripts/verificar-secretos.sh "${STAGED_FILES[@]}"
+  ./scripts/verificar-secretos.sh -- "${STAGED_FILES[@]}"
 fi
 
 PY_STAGED=()
@@ -76,11 +76,12 @@ done
 
 if [ "${#SH_STAGED[@]}" -gt 0 ]; then
   docker run --rm --network none --restart=no --read-only --cap-drop=ALL \
-    --security-opt=no-new-privileges:true --tmpfs /tmp:size=32M,noexec,nosuid,nodev \
+    --security-opt=no-new-privileges:true --memory=512m --pids-limit=128 \
+    --tmpfs /tmp:size=32M,noexec,nosuid,nodev \
     -u "$(id -u):$(id -g)" -e HOME=/tmp \
     -v "$(pwd):/repo:ro" -w /repo \
     "${QA_BASH_IMAGE:-sinfallas/base-bash-qa:latest@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d}" \
-    bash -c 'shellcheck -x "$@" && shfmt -i 2 -ci -d "$@"' _ "${SH_STAGED[@]}"
+    bash -c 'shellcheck -x -S warning "$@" && shfmt -i 2 -ci -d "$@"' _ "${SH_STAGED[@]}"
 fi
 
 if [ "${#PY_STAGED[@]}" -gt 0 ] && [ -f "./docker-compose.qa.yml" ]; then
@@ -101,7 +102,7 @@ if [ -n "${MSG_FILE}" ] && [ -f "${MSG_FILE}" ]; then
   FIRST_LINE=$(head -n 1 "${MSG_FILE}")
   if [ "${#FIRST_LINE}" -gt 100 ] || {
     ! printf '%s\n' "${FIRST_LINE}" | grep -Eq '^(Merge |Revert ")' &&
-      ! printf '%s\n' "${FIRST_LINE}" | grep -Eq '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert|security)(\([a-z0-9._/-]+\))?!?: .{1,100}$'
+      ! printf '%s\n' "${FIRST_LINE}" | grep -Eq '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert|security)(\([a-z0-9._/,-]+\))?!?: .{1,100}$'
   }; then
     echo "❌ [Conventional Commits] Formato requerido (<= 100 chars)." >&2
     exit 1

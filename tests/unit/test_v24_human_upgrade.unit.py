@@ -45,6 +45,7 @@ from mygit.upgrade import (
     is_newer_version,
     run_upgrade,
 )
+from mygit.version import __version__
 
 
 def _json_response(payload: object, status: int = 200) -> HttpResponse:
@@ -305,7 +306,7 @@ def test_req_041_pypi_fetch_and_safe_upgrade_execution(
     with pytest.raises(AuthNetworkError):
         fetch_latest_pypi_version(http_get=_const_fetcher({"info": "oops"}))  # type: ignore[arg-type]
 
-    same_ver = _const_fetcher({"info": {"version": "2.4.0"}})
+    same_ver = _const_fetcher({"info": {"version": __version__}})
     newer_ver = _const_fetcher({"info": {"version": "9.9.0"}})
 
     # Check mode: up to date vs update available
@@ -511,7 +512,7 @@ def test_req_041_passive_24h_update_notice_and_zero_ai_impact(
             NoticeOptions(
                 cache_path=cache_file,
                 now=2000.0,
-                fetcher=lambda: "2.4.0",
+                fetcher=lambda: __version__,
                 install_info=pipx_info,
             )
         )

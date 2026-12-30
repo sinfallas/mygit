@@ -194,7 +194,8 @@ def test_seg_01_and_seg_08_http_client_guards() -> None:
                 )
             )
 
-    # RFC1918 and loopback remain allowed for self-hosted forges/ntfy.
+    # URL syntax check allows loopback/RFC1918 when allow_insecure_http=True;
+    # actual IP/DNS enforcement happens in _resolve_pinned_ip (REQ-050).
     for allowed in ("http://127.0.0.1:8080/api", "http://192.168.1.50:3000/api"):
         parsed = _validate_request_url(
             HttpRequestSpec(

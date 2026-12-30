@@ -185,9 +185,15 @@ def _validate_base_url(name: str, base_url: str, allow_insecure_http: bool) -> N
         return
     parsed = _split_base_url(name, base_url)
     allowed = ("https", "http") if allow_insecure_http else ("https",)
-    if parsed.scheme not in allowed or not parsed.netloc:
+    try:
+        _ = parsed.port
+    except ValueError as exc:
         raise ConfigError(
-            f"Provider '{name}': invalid or insecure base_url ({redact_url(base_url)}).",
+            f"'{name}': invalid URL port ({redact_url(base_url)})."
+        ) from exc
+    if parsed.scheme not in allowed or not parsed.hostname:
+        raise ConfigError(
+            f"'{name}': invalid or insecure URL ({redact_url(base_url)}).",
             hint="Use https:// or explicitly set allow_insecure_http = true for local labs.",
         )
 
@@ -257,6 +263,7 @@ def _parse_provider(name: str, raw: Mapping[str, Any]) -> ProviderConfig:
     git_host = _as_strict_str(f"providers.{name}.git_host", raw.get("git_host"))
     namespace = _parse_provider_namespace(name, raw)
     _validate_provider_fields(name, ptype, git_host, namespace)
+    namespace = namespace.strip("/")
     base_url = _as_strict_str(f"providers.{name}.base_url", raw.get("base_url")).rstrip(
         "/"
     )

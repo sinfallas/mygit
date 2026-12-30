@@ -141,7 +141,7 @@ def _inject_hardened_git_config(
 def build_git_env(options: GitRunOptions) -> dict[str, str]:
     """Build process environment for Git (non-TTY fail-fast, REQ-015)."""
     env = strip_sensitive_env(extra_keys=options.extra_strip_env)
-    env.setdefault("LC_ALL", "C")
+    env["LC_ALL"] = "C"
     non_tty = (
         options.non_interactive
         if options.non_interactive is not None
@@ -218,6 +218,8 @@ def run_git(args: Sequence[str], options: GitRunOptions | None = None) -> GitRes
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         start_new_session=True,
     ) as proc:
         try:
@@ -314,14 +316,19 @@ def resolve_git_dir(repo: Path, *, timeout_sec: int = 300) -> Path | None:
     return (raw if raw.is_absolute() else (repo / raw)).resolve()
 
 
-def list_remotes(repo: Path) -> dict[str, str]:
+def list_remotes(repo: Path, *, timeout_sec: int = 300) -> dict[str, str]:
     """Return {remote_name: push_url} for the local repository."""
-    res = run_git_checked(["remote", "-v"], GitRunOptions(cwd=repo))
+    res = run_git_checked(
+        ["remote", "-v"], GitRunOptions(cwd=repo, timeout_sec=timeout_sec)
+    )
     remotes: dict[str, str] = {}
     for line in res.stdout.splitlines():
-        parts = line.split()
-        if len(parts) >= 3 and parts[2] == "(push)":
-            remotes[parts[0]] = parts[1]
+        if "\t" not in line or not line.endswith(" (push)"):
+            continue
+        name, rest = line.split("\t", 1)
+        url = rest.removesuffix(" (push)").strip()
+        if name.strip() and url:
+            remotes[name.strip()] = url
     return remotes
 
 

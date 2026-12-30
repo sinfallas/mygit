@@ -93,7 +93,7 @@ def _changed_paths(repo: Path) -> list[str]:
         status_code, rel_path = entry[:2], entry[3:]
         if _is_rename_or_copy(status_code):
             next(it, None)
-        if "D" not in status_code and rel_path:
+        if status_code not in {"D ", " D", "DD"} and rel_path:
             paths.append(rel_path)
     return paths
 

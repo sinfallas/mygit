@@ -24,7 +24,7 @@ from mygit.git_runner import (
     run_git_checked,
 )
 from mygit.remotes import PushOptions, push_repository
-from mygit.safety import enforce_pre_commit_safety, ensure_confirmed
+from mygit.safety import enforce_pre_commit_safety, ensure_confirmed, ensure_writable
 from mygit.worktree_ops import enrich_worktree_entry
 
 
@@ -142,6 +142,8 @@ def run_up_single(
     repo: Path, safety: SafetyConfig, options: UpOptions
 ) -> dict[str, Any]:
     """Validate, optionally commit, and push changes in one repository (REQ-004)."""
+    if not options.dry_run:
+        ensure_writable(safety, "up")
     root = require_git_repo_root(repo, timeout_sec=options.timeout_sec)
     if not _has_changes(
         root, staged_only=options.staged, timeout_sec=options.timeout_sec

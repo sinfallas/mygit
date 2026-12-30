@@ -353,7 +353,7 @@ def test_mutmut_gates_parsing_evaluation_and_runner() -> None:
     assert ok_nt is False
     assert msi_nt == 60.0
 
-    # Timeout/segfault/interrupted/suspicious fail gate even at >=80% killed
+    # Timeout/segfault/interrupted fail gate even at >=80% killed
     for bad_key in ("timeout", "segfault", "interrupted"):
         ok_b, _, _ = mutmut_gates.evaluate_gate(
             {"killed": 99, bad_key: 1}, min_msi=80.0
