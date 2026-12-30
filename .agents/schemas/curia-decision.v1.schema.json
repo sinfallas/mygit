@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qa-11x.local/schemas/curia-decision.v1.schema.json",
+  "title": "QA-11X Decoupled Curia Decision Contract v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "kind", "payload"],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "kind": {
+      "type": "string",
+      "enum": ["request", "verdict"]
+    },
+    "payload": {
+      "oneOf": [
+        { "$ref": "#/$defs/DecisionRequest" },
+        { "$ref": "#/$defs/DecisionVerdict" }
+      ]
+    }
+  },
+  "$defs": {
+    "DecisionCategory": {
+      "type": "string",
+      "enum": [
+        "DESIGN_TRADEOFF",
+        "DELTA_SPEC",
+        "PHASE0_RATIFICATION",
+        "UNFIXABLE_WAIVER",
+        "SECURITY_CRITICAL_WAIVER",
+        "DESTRUCTIVE_BREAKING_CHANGE",
+        "AMBIGUITY"
+      ]
+    },
+    "DecisionOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "pros", "cons", "breaking"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,32}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "pros": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "cons": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "breaking": {
+          "type": "boolean"
+        }
+      }
+    },
+    "DecisionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "topic_key",
+        "category",
+        "round_number",
+        "summary",
+        "options",
+        "evidence",
+        "spec_refs",
+        "roadmap_refs",
+        "affected_files",
+        "requires_human_only"
+      ],
+      "properties": {
+        "topic_key": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._:/-]{1,127}$"
+        },
+        "category": { "$ref": "#/$defs/DecisionCategory" },
+        "round_number": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "options": {
+          "type": "array",
+          "minItems": 2,
+          "items": { "$ref": "#/$defs/DecisionOption" }
+        },
+        "evidence": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "spec_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "roadmap_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "affected_files": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "requires_human_only": {
+          "type": "boolean"
+        }
+      }
+    },
+    "DecisionVerdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "topic_key",
+        "category",
+        "resolver",
+        "status",
+        "chosen_option_id",
+        "decision",
+        "rationale",
+        "confidence",
+        "affected_files",
+        "override_poc"
+      ],
+      "properties": {
+        "topic_key": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._:/-]{1,127}$"
+        },
+        "category": { "$ref": "#/$defs/DecisionCategory" },
+        "resolver": {
+          "type": "string",
+          "enum": ["curia", "human", "deferred_human"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["LOCKED", "DEFERRED_HUMAN", "OVERRIDDEN_WITH_POC"]
+        },
+        "chosen_option_id": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,32}$" }
+          ]
+        },
+        "decision": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "rationale": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "affected_files": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "override_poc": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "string", "minLength": 1, "maxLength": 2000 }
+          ]
+        }
+      }
+    }
+  }
+}

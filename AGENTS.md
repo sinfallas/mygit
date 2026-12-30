@@ -6,7 +6,7 @@
 <!-- QA_11X_MCP_CONNECTOR_START -->
 ## 🤖 QA 11X Thin-Repo Connector (`@sinfallas/mcp-qa-11x`)
 
-Project `mygit` enforces **Enterprise QA-11X** (`v3.27.0`, stacks: `python, bash-scripts`). Do NOT duplicate global skills/rules locally in `.agents/`.
+Project `mygit` enforces **Enterprise QA-11X** (`v3.30.1`, stacks: `python, bash-scripts`). Do NOT duplicate global skills/rules locally in `.agents/`.
 
 - **Language Policy:** Interact in the user's prompt language; write commits, code, specs, and repo docs (`README.md`, `CHANGELOG.md`, `TESTING.md`, `SECURITY.md`, `.agents/**`) in **English**.
 - **Tier & Routing (`qa-11x-architect` + MCP `qa-11x`):** Announce `[QA-11X | Tier: enterprise | Path: <DOCS_ONLY|MICRO_CHANGE|FULL_11X>]` (`.qa-11x.json` v3; sync `CHANGELOG`/`TESTING`/`ROADMAP` pre-commit). Paths: `DOCS_ONLY` (`0` Docker), `MICRO_CHANGE` (`<=3` files), `FULL_11X` (`/plan` + `session_flight_recorder`).

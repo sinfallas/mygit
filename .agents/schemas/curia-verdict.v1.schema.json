@@ -1,0 +1,289 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qa-11x.local/schemas/curia-verdict.v1.schema.json",
+  "title": "QA-11X Curia Deliberation Docket, Ballots & Verdict Contract v1",
+  "type": "object",
+  "oneOf": [
+    { "$ref": "#/$defs/CuriaDocket" },
+    { "$ref": "#/$defs/CuriaBallotSet" },
+    { "$ref": "#/$defs/CuriaVerdict" }
+  ],
+  "$defs": {
+    "DecisionCategory": {
+      "type": "string",
+      "enum": [
+        "DESIGN_TRADEOFF",
+        "DELTA_SPEC",
+        "PHASE0_RATIFICATION",
+        "UNFIXABLE_WAIVER",
+        "SECURITY_CRITICAL_WAIVER",
+        "DESTRUCTIVE_BREAKING_CHANGE",
+        "AMBIGUITY"
+      ]
+    },
+    "SeatId": {
+      "type": "string",
+      "enum": [
+        "spec-guardian",
+        "security-skeptic",
+        "pragmatic-maintainer",
+        "real-world-qa",
+        "domain-specialist",
+        "curia-arbiter"
+      ]
+    },
+    "BlockingObjection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "evidence_ref", "mechanism"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["SECURITY_STIG_CVE", "DATA_LOSS", "REPRODUCIBLE_REGRESSION"]
+        },
+        "evidence_ref": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "mechanism": { "type": "string", "minLength": 1, "maxLength": 1000 }
+      }
+    },
+    "BlindOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "source_id", "title", "pros", "cons", "breaking"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^OPT-[A-Z0-9]{1,8}$" },
+        "source_id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,32}$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "pros": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 500 } },
+        "cons": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 500 } },
+        "breaking": { "type": "boolean" }
+      }
+    },
+    "CuriaDilemma": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "dilemma_id",
+        "topic_key",
+        "category",
+        "summary",
+        "options",
+        "evidence",
+        "spec_refs",
+        "roadmap_refs",
+        "affected_files",
+        "requires_human_only",
+        "spec_action_type",
+        "non_delegable_reason",
+        "override_poc"
+      ],
+      "properties": {
+        "dilemma_id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+        "topic_key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._:/-]{1,127}$" },
+        "category": { "$ref": "#/$defs/DecisionCategory" },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "options": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/BlindOption" } },
+        "evidence": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "spec_refs": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 256 } },
+        "roadmap_refs": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 256 } },
+        "affected_files": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 512 } },
+        "requires_human_only": { "type": "boolean" },
+        "spec_action_type": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "string",
+              "enum": [
+                "NEW_SPEC",
+                "BACKFILL_AS_BUILT",
+                "PHASE0_RATIFICATION",
+                "DELTA_SPEC",
+                "PROMOTE_DRAFT_TO_APPROVED"
+              ]
+            }
+          ]
+        },
+        "non_delegable_reason": { "oneOf": [{ "type": "null" }, { "type": "string", "minLength": 1, "maxLength": 500 }] },
+        "override_poc": { "oneOf": [{ "type": "null" }, { "type": "string", "minLength": 1, "maxLength": 2000 }] }
+      }
+    },
+    "CuriaDocket": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "kind",
+        "session_id",
+        "mode",
+        "panel_size",
+        "seats",
+        "subagent_capable",
+        "dilemmas",
+        "created_at"
+      ],
+      "properties": {
+        "schema_version": { "type": "string", "const": "1.0" },
+        "kind": { "type": "string", "const": "docket" },
+        "session_id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+        "mode": { "type": "string", "enum": ["loop", "manual"] },
+        "panel_size": { "type": "integer", "enum": [3, 5] },
+        "seats": { "type": "array", "minItems": 3, "maxItems": 5, "items": { "$ref": "#/$defs/SeatId" } },
+        "subagent_capable": { "type": "boolean" },
+        "dilemmas": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/CuriaDilemma" } },
+        "docket_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "created_at": { "type": "string", "minLength": 20, "maxLength": 40 }
+      }
+    },
+    "AdvisorBallot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seat_id",
+        "rank_order",
+        "confidence",
+        "evidence_refs",
+        "strongest_counterargument",
+        "rationale"
+      ],
+      "properties": {
+        "seat_id": { "$ref": "#/$defs/SeatId" },
+        "rank_order": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1, "maxLength": 64 } },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "evidence_refs": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1, "maxLength": 256 } },
+        "strongest_counterargument": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "rationale": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "blocking_objection": {
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/BlockingObjection" }]
+        },
+        "ballot_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "CuriaBallotSet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "kind", "session_id", "dilemma_id", "panel_size", "ballots"],
+      "properties": {
+        "schema_version": { "type": "string", "const": "1.0" },
+        "kind": { "type": "string", "const": "ballots" },
+        "session_id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+        "dilemma_id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+        "panel_size": { "type": "integer", "enum": [3, 5] },
+        "docket_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "ballots": { "type": "array", "items": { "$ref": "#/$defs/AdvisorBallot" } }
+      }
+    },
+    "AnonymizedBrief": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "option_id",
+        "title",
+        "pros",
+        "cons",
+        "supporting_evidence_refs",
+        "supporting_rationales",
+        "counterarguments"
+      ],
+      "properties": {
+        "option_id": { "type": "string", "pattern": "^OPT-[A-Z0-9]{1,8}$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "pros": { "type": "array", "items": { "type": "string" } },
+        "cons": { "type": "array", "items": { "type": "string" } },
+        "supporting_evidence_refs": { "type": "array", "items": { "type": "string" } },
+        "supporting_rationales": { "type": "array", "items": { "type": "string" } },
+        "counterarguments": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "CuriaVerdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "kind",
+        "session_id",
+        "mode",
+        "dilemma_id",
+        "topic_key",
+        "category",
+        "status",
+        "panel_size",
+        "valid_ballots_count",
+        "excluded_ballots_count",
+        "chosen_option_id",
+        "chosen_source_option_id",
+        "decision",
+        "rationale",
+        "confidence",
+        "escalation_reasons",
+        "irv_rounds",
+        "tied_finalists",
+        "anonymized_briefs",
+        "arbiter_count",
+        "arbiter_verdict",
+        "spec_draft_only_enforced",
+        "affected_files",
+        "override_poc",
+        "recorded_at"
+      ],
+      "properties": {
+        "schema_version": { "type": "string", "const": "1.0" },
+        "kind": { "type": "string", "const": "verdict" },
+        "session_id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+        "mode": { "type": "string", "enum": ["loop", "manual"] },
+        "dilemma_id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+        "topic_key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._:/-]{1,127}$" },
+        "category": { "$ref": "#/$defs/DecisionCategory" },
+        "status": {
+          "type": "string",
+          "enum": ["DECIDED", "TIE_BREAKER_REQUIRED", "ESCALATE_TO_HUMAN", "FALLBACK_ASK_USER"]
+        },
+        "panel_size": { "type": "integer", "enum": [3, 5] },
+        "valid_ballots_count": { "type": "integer", "minimum": 0 },
+        "excluded_ballots_count": { "type": "integer", "minimum": 0 },
+        "chosen_option_id": { "oneOf": [{ "type": "null" }, { "type": "string", "pattern": "^OPT-[A-Z0-9]{1,8}$" }] },
+        "chosen_source_option_id": { "oneOf": [{ "type": "null" }, { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,32}$" }] },
+        "decision": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "rationale": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "escalation_reasons": { "type": "array", "items": { "type": "string" } },
+        "irv_rounds": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["round", "tallies", "eliminated"],
+            "properties": {
+              "round": { "type": "integer", "minimum": 1 },
+              "tallies": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } },
+              "eliminated": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        },
+        "tied_finalists": { "type": "array", "items": { "type": "string" } },
+        "anonymized_briefs": { "type": "array", "items": { "$ref": "#/$defs/AnonymizedBrief" } },
+        "arbiter_count": { "type": "integer", "minimum": 0, "maximum": 1 },
+        "arbiter_verdict": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["chosen_option_id", "confidence", "evidence_refs", "rationale"],
+              "properties": {
+                "chosen_option_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+                "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+                "evidence_refs": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+                "rationale": { "type": "string", "minLength": 1, "maxLength": 2000 }
+              }
+            }
+          ]
+        },
+        "spec_draft_only_enforced": { "type": "boolean" },
+        "affected_files": { "type": "array", "items": { "type": "string" } },
+        "override_poc": { "oneOf": [{ "type": "null" }, { "type": "string", "minLength": 1, "maxLength": 2000 }] },
+        "docket_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "session_integrity_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "recorded_at": { "type": "string", "minLength": 20, "maxLength": 40 }
+      }
+    }
+  }
+}

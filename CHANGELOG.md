@@ -24,6 +24,7 @@ All notable changes to **mygit** are documented in this file (Keep a Changelog /
   - **Convergence Round 4 Verifier Fixes (`REQ-004`, `REQ-008`, `REQ-050`, `REQ-053`, `REQ-054`, `REQ-056`):**
     - Preserved IPv6 loopback (`::1`) and dual-stack `localhost` opt-in in `http_client.py` (`addr.is_reserved and not addr.is_loopback`) while keeping NAT64 (`64:ff9b::/96`), IPv4-translated (`::ffff:0:0:0/96`), and unspecified (`::`) unconditionally blocked.
     - Fixed pure-stdlib workflow CALM snippet dedenting in `tests/unit/test_convergence_r1.unit.py` for PyYAML-free Ubuntu Launchpad PPA builds, enforced strict ASCII monotonic `X-Next-Page` and non-bool integer namespace ID validation in `gitlab.py`, propagated `timeout_sec` and `MyGitError` isolation into `is_git_repo`, `status_views.py`, `daily_refresh.py`, `release.py`, `release_notes.py`, `context.py`, `daily.py`, `remotes.py`, and `mirror.py`, and passed `--root="${DPKG_ROOT}"` to `dpkg -S` in `debian/preinst`.
+    - Upgraded Thin-Repo QA-11X governance and schemas to `v3.30.1` (`AGENTS.md`, `.agents/schemas/{convergence-state,curia-decision,curia-verdict}.v1.schema.json`).
 
 ## [2.6.0] - 2026-12-27
 
