@@ -308,9 +308,15 @@ def test_seg_01_and_08_provider_pagination_and_fail_closed(
     with pytest.raises(AuthNetworkError, match="refusing to create"):
         GitLabProvider(gl_cfg).create_repo("secret", private=True)
 
+    def _monotonic_pages(spec: HttpRequestSpec) -> HttpResponse:
+        if "page=" not in spec.url:
+            return HttpResponse(200, {}, "[]")
+        cur = int(spec.url.rsplit("page=", 1)[1].split("&", 1)[0])
+        return HttpResponse(200, {"x-next-page": str(cur + 1)}, "[]")
+
     monkeypatch.setattr(
         "mygit.providers.gitlab.http_json_request",
-        lambda _spec: HttpResponse(200, {"x-next-page": "2"}, "[]"),
+        _monotonic_pages,
     )
     with pytest.raises(AuthNetworkError, match="pagination limit"):
         GitLabProvider(gl_cfg).list_repos()

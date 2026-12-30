@@ -673,10 +673,21 @@ def test_r1_real_python_module_subprocess_and_compose_debian_manifests(
     assert run_cli([]) == 0
 
 
+def _extract_calm_snippet(run_text: str) -> str:
+    import textwrap
+
+    marker = "python3 -c '"
+    assert marker in run_text
+    body = run_text.split(marker, 1)[1].rsplit("'", 1)[0]
+    if "\n" not in body:
+        return body
+    first, rest = body.split("\n", 1)
+    return f"{first}\n{textwrap.dedent(rest)}"
+
+
 def test_r2_pr_workflow_yaml_and_calm_snippet_execute_cleanly() -> None:
     """REQ-054: .github/workflows/qa-11x-pr.yml is valid YAML and its CALM script passes."""
     import importlib.util
-    import textwrap
 
     repo_root = next(
         (p for p in Path(__file__).resolve().parents if (p / "debian").is_dir()),
@@ -684,6 +695,7 @@ def test_r2_pr_workflow_yaml_and_calm_snippet_execute_cleanly() -> None:
     )
     wf_path = repo_root / ".github" / "workflows" / "qa-11x-pr.yml"
     wf_text = wf_path.read_text(encoding="utf-8")
+    candidates: list[str] = [_extract_calm_snippet(wf_text)]
     if importlib.util.find_spec("yaml") is not None:
         import yaml
 
@@ -691,20 +703,16 @@ def test_r2_pr_workflow_yaml_and_calm_snippet_execute_cleanly() -> None:
         assert isinstance(parsed, dict)
         steps = parsed["jobs"]["qa-11x-gate"]["steps"]
         calm_step = next(s for s in steps if "CALM" in s.get("name", ""))
-        run_cmd = str(calm_step["run"])
-    else:
-        run_cmd = wf_text
-    marker = "python3 -c '"
-    assert marker in run_cmd
-    snippet = textwrap.dedent(run_cmd.split(marker, 1)[1].rsplit("'", 1)[0])
-    proc = subprocess.run(
-        [sys.executable, "-c", snippet],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert proc.returncode == 0, proc.stderr
+        candidates.append(_extract_calm_snippet(str(calm_step["run"])))
+    for snippet in candidates:
+        proc = subprocess.run(
+            [sys.executable, "-c", snippet],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
 
 
 def test_r2_release_remote_base_parity_and_dry_run_duplicate_tag(

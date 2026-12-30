@@ -27,6 +27,20 @@ from mygit.version import __version__
 _DEFAULT_GL_BASE = "https://gitlab.com"
 
 
+def _is_ascii_digits(value: Any) -> bool:
+    return isinstance(value, str) and value.isascii() and value.isdigit()
+
+
+def _parse_namespace_id(raw_id: Any, provider_name: str) -> int:
+    if isinstance(raw_id, int) and not isinstance(raw_id, bool):
+        return raw_id
+    if _is_ascii_digits(raw_id):
+        return int(raw_id)
+    raise AuthNetworkError(
+        f"Provider '{provider_name}' returned invalid namespace id."
+    )
+
+
 def _normalize_gitlab_api(base_url: str) -> str:
     clean = (base_url or _DEFAULT_GL_BASE).rstrip("/")
     return clean if clean.endswith("/api/v4") else f"{clean}/api/v4"
@@ -93,11 +107,11 @@ class GitLabProvider(ProviderClient):
         )
         return {"username": str(data.get("username", "")), "provider": self.config.name}
 
-    def _next_gitlab_page(self, headers: dict[str, str]) -> str:
+    def _next_gitlab_page(self, headers: dict[str, str], current_page: int) -> str:
         raw_next = headers.get("x-next-page", "").strip()
         if not raw_next:
             return ""
-        if not raw_next.isdigit() or int(raw_next) < 1:
+        if not _is_ascii_digits(raw_next) or int(raw_next) <= current_page:
             raise AuthNetworkError(
                 f"Provider '{self.config.name}' returned invalid X-Next-Page header."
             )
@@ -121,7 +135,7 @@ class GitLabProvider(ProviderClient):
                 self.config.name,
             )
             repos.extend(self._to_repo_info(item) for item in data)
-            page = self._next_gitlab_page(resp.headers)
+            page = self._next_gitlab_page(resp.headers, int(page))
         return repos
 
     def list_repos(self) -> list[RepoInfo]:
@@ -164,7 +178,9 @@ class GitLabProvider(ProviderClient):
         if isinstance(data, list):
             return None
         obj = require_api_dict(data, self.config.name)
-        return int(obj["id"]) if "id" in obj else None
+        return (
+            _parse_namespace_id(obj["id"], self.config.name) if "id" in obj else None
+        )
 
     def _resolve_namespace_id(self) -> int | None:
         encoded = quote(self.config.namespace, safe="")
@@ -181,7 +197,7 @@ class GitLabProvider(ProviderClient):
         target = self.config.namespace.lower()
         for entry in data:
             if str(entry.get("full_path", "")).lower() == target and "id" in entry:
-                return int(entry["id"])
+                return _parse_namespace_id(entry["id"], self.config.name)
         return None
 
     def create_repo(

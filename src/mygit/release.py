@@ -142,11 +142,14 @@ def _sync_remote_refs(
     return []
 
 
-def _ancestor_warnings(repo: Path, from_tag: str | None, base_branch: str) -> list[str]:
+def _ancestor_warnings(
+    repo: Path, from_tag: str | None, base_branch: str, *, timeout_sec: int = 300
+) -> list[str]:
     if from_tag is None:
         return []
     res = run_git(
-        ["merge-base", "--is-ancestor", from_tag, "HEAD"], GitRunOptions(cwd=repo)
+        ["merge-base", "--is-ancestor", from_tag, "HEAD"],
+        GitRunOptions(cwd=repo, timeout_sec=timeout_sec),
     )
     if res.returncode != 0:
         return [
@@ -215,11 +218,22 @@ def plan_release(repo: Path, options: ReleasePlanOptions) -> dict[str, Any]:
         root, options.base_branches, timeout_sec=options.timeout_sec
     )
     remote_tags, remote_reserved, warnings = _probe_remote_refs(root, options)
-    local_tags = list_semver_tags(root, options.tag_prefix)
+    local_tags = list_semver_tags(
+        root, options.tag_prefix, timeout_sec=options.timeout_sec
+    )
     from_ver, from_tag, is_local_tag = _merge_latest_semver(local_tags, remote_tags)
     if is_local_tag:
-        warnings.extend(_ancestor_warnings(root, from_tag, base_branch))
-    reserved = list_reserved_versions(root, options.tag_prefix) | remote_reserved
+        warnings.extend(
+            _ancestor_warnings(
+                root, from_tag, base_branch, timeout_sec=options.timeout_sec
+            )
+        )
+    reserved = (
+        list_reserved_versions(
+            root, options.tag_prefix, timeout_sec=options.timeout_sec
+        )
+        | remote_reserved
+    )
     next_ver, skipped = find_next_available_version(
         from_ver, bump_kind, options.step, reserved
     )
@@ -319,16 +333,26 @@ def start_release(
     }
 
 
-def _git_config_get(repo: Path, key: str) -> str:
-    res = run_git(["config", "--get", key], GitRunOptions(cwd=repo))
+def _git_config_get(repo: Path, key: str, *, timeout_sec: int = 300) -> str:
+    res = run_git(
+        ["config", "--get", key], GitRunOptions(cwd=repo, timeout_sec=timeout_sec)
+    )
     return res.stdout.strip() if res.returncode == 0 else ""
 
 
 def _build_default_tag_notes(
-    repo: Path, target: _ReleaseTarget, base_tag: str | None
+    repo: Path,
+    target: _ReleaseTarget,
+    base_tag: str | None,
+    *,
+    timeout_sec: int = 300,
 ) -> str:
-    base_branch = _git_config_get(repo, f"branch.{target.branch}.mygit-release-base")
-    rel_type = _git_config_get(repo, f"branch.{target.branch}.mygit-release-type")
+    base_branch = _git_config_get(
+        repo, f"branch.{target.branch}.mygit-release-base", timeout_sec=timeout_sec
+    )
+    rel_type = _git_config_get(
+        repo, f"branch.{target.branch}.mygit-release-type", timeout_sec=timeout_sec
+    )
     header = [f"Release {target.tag}", ""]
     if base_branch:
         header.append(f"Base branch: {base_branch}")
@@ -371,7 +395,7 @@ def _read_notes_file(path: Path) -> str:
 def _compose_tag_notes(
     repo: Path, target: _ReleaseTarget, options: ReleaseTagOptions
 ) -> tuple[str | None, str]:
-    tags = list_semver_tags(repo, options.tag_prefix)
+    tags = list_semver_tags(repo, options.tag_prefix, timeout_sec=options.timeout_sec)
     base_tag = find_previous_semver_tag(tags, target.version)
     if options.notes_file is not None:
         return base_tag, _read_notes_file(options.notes_file)
@@ -385,7 +409,9 @@ def _compose_tag_notes(
             timeout_sec=options.timeout_sec,
         ),
     )
-    header = _build_default_tag_notes(repo, target, base_tag)
+    header = _build_default_tag_notes(
+        repo, target, base_tag, timeout_sec=options.timeout_sec
+    )
     markdown = render_notes_markdown(notes_data["sections"]).strip()
     body = f"{header}\n\n{markdown}\n" if markdown else f"{header}\n"
     return base_tag, body
@@ -401,8 +427,12 @@ def _parse_editor_command(raw_editor: str) -> list[str]:
     return cmd
 
 
-def _invoke_git_editor(repo: Path, notes_path: Path) -> None:
-    editor_res = run_git_checked(["var", "GIT_EDITOR"], GitRunOptions(cwd=repo))
+def _invoke_git_editor(
+    repo: Path, notes_path: Path, *, timeout_sec: int = 300
+) -> None:
+    editor_res = run_git_checked(
+        ["var", "GIT_EDITOR"], GitRunOptions(cwd=repo, timeout_sec=timeout_sec)
+    )
     cmd = _parse_editor_command(editor_res.stdout)
     try:
         completed = subprocess.run(  # noqa: S603  # nosec B603
@@ -417,7 +447,9 @@ def _invoke_git_editor(repo: Path, notes_path: Path) -> None:
         raise MyGitError(f"Editor exited with code {completed.returncode}.")
 
 
-def _run_interactive_editor(repo: Path, notes_path: Path, runtime: TagRuntime) -> None:
+def _run_interactive_editor(
+    repo: Path, notes_path: Path, runtime: TagRuntime, *, timeout_sec: int = 300
+) -> None:
     tty = runtime.interactive if runtime.interactive is not None else is_interactive()
     if not tty:
         raise GuardrailError(
@@ -427,7 +459,7 @@ def _run_interactive_editor(repo: Path, notes_path: Path, runtime: TagRuntime) -
     if runtime.editor_runner is not None:
         runtime.editor_runner(notes_path)
         return
-    _invoke_git_editor(repo, notes_path)
+    _invoke_git_editor(repo, notes_path, timeout_sec=timeout_sec)
 
 
 def _apply_tag_with_runtime(
@@ -444,7 +476,9 @@ def _apply_tag_with_runtime(
         tmp_path = Path(handle.name)
     try:
         if not options.no_edit and options.notes_file is None:
-            _run_interactive_editor(repo, tmp_path, runtime)
+            _run_interactive_editor(
+                repo, tmp_path, runtime, timeout_sec=options.timeout_sec
+            )
         final_notes = tmp_path.read_text(encoding="utf-8")
         if not final_notes.strip():
             raise ConfigError("Release notes are empty; tag was not created.")

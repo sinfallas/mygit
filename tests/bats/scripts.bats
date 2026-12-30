@@ -720,23 +720,26 @@ EOF
   local legacy="$fake_root/usr/bin/mygit.sh"
   mkdir -p "$fake_root/usr/bin"
   printf '#!/bin/sh\necho legacy\n' >"$legacy"
-  cat >"$MOCK_BIN/dpkg" <<'EOF'
+  cat >"$MOCK_BIN/dpkg" <<EOF
 #!/usr/bin/env bash
-exit "${MOCK_DPKG_RC:-1}"
+echo "\$*" >>"$TEST_TMP/dpkg.log"
+exit "\${MOCK_DPKG_RC:-1}"
 EOF
   chmod +x "$MOCK_BIN/dpkg"
   export PATH="$MOCK_BIN:$PATH"
   export DPKG_ROOT="$fake_root"
 
-  # Non-install/upgrade action must preserve file
+  # Non-install/upgrade action must preserve file without calling dpkg
   MOCK_DPKG_RC=1 run sh "$REPO_ROOT/debian/preinst" abort-upgrade
   [ "$status" -eq 0 ]
   [ -e "$legacy" ]
+  [ ! -e "$TEST_TMP/dpkg.log" ]
 
-  # dpkg-owned file must be preserved on install/upgrade
+  # dpkg-owned file must be preserved on install/upgrade and pass --root
   MOCK_DPKG_RC=0 run sh "$REPO_ROOT/debian/preinst" upgrade
   [ "$status" -eq 0 ]
   [ -e "$legacy" ]
+  grep -q -- "--root=$fake_root -S /usr/bin/mygit.sh" "$TEST_TMP/dpkg.log"
 
   # Unmanaged legacy file must be removed on install
   MOCK_DPKG_RC=1 run sh "$REPO_ROOT/debian/preinst" install

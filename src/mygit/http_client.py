@@ -132,7 +132,11 @@ def _is_metadata_ip(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool
 def _is_special_blocked_ip(
     addr: ipaddress.IPv4Address | ipaddress.IPv6Address,
 ) -> bool:
-    return addr.is_multicast or addr.is_reserved or addr.is_unspecified
+    return (
+        addr.is_multicast
+        or (addr.is_reserved and not addr.is_loopback)
+        or addr.is_unspecified
+    )
 
 
 def _is_always_blocked_ip(

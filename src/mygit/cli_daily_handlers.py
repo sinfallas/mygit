@@ -86,7 +86,11 @@ def handle_up(args: argparse.Namespace, config: AppConfig, cwd: Path) -> Command
     if not opts.dry_run:
         ensure_writable(config.safety, cmd)
     data = (
-        run_batch_subdirs(cwd, lambda r: run_up_single(r, config.safety, opts))
+        run_batch_subdirs(
+            cwd,
+            lambda r: run_up_single(r, config.safety, opts),
+            timeout_sec=opts.timeout_sec,
+        )
         if cmd.endswith("-all")
         else run_up_single(cwd, config.safety, opts)
     )
@@ -121,7 +125,7 @@ def handle_refresh_unlock(
 
     workers = resolve_batch_workers(args, config) if is_refresh else 1
     data = (
-        run_batch_subdirs(cwd, _op, workers=workers)
+        run_batch_subdirs(cwd, _op, workers=workers, timeout_sec=timeout)
         if cmd.endswith("-all")
         else _op(cwd)
     )

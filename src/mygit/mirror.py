@@ -80,8 +80,10 @@ def _ref_error_detail(stderr: str, stdout: str) -> str:
     return stderr or stdout.strip() or "show-ref failed"
 
 
-def _read_bare_refs(bare_path: Path) -> dict[str, str]:
-    refs_res = run_git(["show-ref"], GitRunOptions(cwd=bare_path))
+def _read_bare_refs(bare_path: Path, timeout_sec: int = 300) -> dict[str, str]:
+    refs_res = run_git(
+        ["show-ref"], GitRunOptions(cwd=bare_path, timeout_sec=timeout_sec)
+    )
     if refs_res.returncode == 0:
         return parse_ls_remote_refs(refs_res.stdout)
     stderr = refs_res.stderr.strip()
@@ -105,7 +107,7 @@ def _update_bare_clone(
         opts = GitRunOptions(cwd=bare_path, timeout_sec=timeout_sec)
         run_git_checked(["remote", "set-url", "--", "origin", safe_url], opts)
         run_git_checked(["fetch", "--prune", "origin", *MIRROR_REFSPECS], opts)
-    return _read_bare_refs(bare_path)
+    return _read_bare_refs(bare_path, timeout_sec)
 
 
 @contextmanager

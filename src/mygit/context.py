@@ -379,7 +379,7 @@ def collect_repo_context(
         "ahead": ahead,
         "behind": behind,
         "counts": counts,
-        "remotes": list_remotes(root),
+        "remotes": list_remotes(root, timeout_sec=timeout),
         "worktrees": _list_worktree_paths(root, timeout),
         "stashes": _stash_count(root, timeout),
         "git_locks": _find_git_locks(root, timeout),

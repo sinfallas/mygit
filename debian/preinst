@@ -3,9 +3,17 @@ set -e
 
 LEGACY_BIN="${DPKG_ROOT:-}/usr/bin/mygit.sh"
 
+is_dpkg_owned() {
+  if [ -n "${DPKG_ROOT:-}" ]; then
+    dpkg --root="${DPKG_ROOT}" -S /usr/bin/mygit.sh >/dev/null 2>&1
+  else
+    dpkg -S /usr/bin/mygit.sh >/dev/null 2>&1
+  fi
+}
+
 case "$1" in
   install | upgrade)
-    if [ -e "${LEGACY_BIN}" ] && ! dpkg -S /usr/bin/mygit.sh >/dev/null 2>&1; then
+    if [ -e "${LEGACY_BIN}" ] && ! is_dpkg_owned; then
       rm -f "${LEGACY_BIN}"
     fi
     ;;

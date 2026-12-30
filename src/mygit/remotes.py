@@ -243,7 +243,7 @@ def _summarize_push_results(
 def push_repository(repo: Path, options: PushOptions) -> dict[str, Any]:
     """Push to one or more remotes recording per-remote status (REQ-006)."""
     root = require_git_repo_root(repo, timeout_sec=options.timeout_sec)
-    available = list_remotes(root)
+    available = list_remotes(root, timeout_sec=options.timeout_sec)
     state_file = _state_file_for_repo(root, options.state_dir)
     selected = _select_remotes(available, options, state_file)
     if not selected:
@@ -331,7 +331,7 @@ def sync_local_remotes(
         ensure_writable(config.safety, "remotes sync")
     root = require_git_repo_root(repo, timeout_sec=options.timeout_sec)
     providers = _select_providers(config, options.providers)
-    existing = list_remotes(root)
+    existing = list_remotes(root, timeout_sec=options.timeout_sec)
     actions = [_sync_one_remote(root, prov, existing, options) for prov in providers]
     conflicts = _count_conflicts(actions)
     code = ExitCode.PARTIAL_FAILURE if conflicts else ExitCode.OK

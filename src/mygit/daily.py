@@ -87,8 +87,10 @@ def _has_changes(
     return bool(res.stdout.strip())
 
 
-def _planned_up_remotes(repo: Path, *, all_remotes: bool) -> list[str]:
-    available = list_remotes(repo)
+def _planned_up_remotes(
+    repo: Path, *, all_remotes: bool, timeout_sec: int = 300
+) -> list[str]:
+    available = list_remotes(repo, timeout_sec=timeout_sec)
     if not available:
         return []
     if all_remotes:
@@ -106,7 +108,9 @@ def _planned_up(repo: Path, options: UpOptions) -> dict[str, Any]:
         "tags": options.tags,
         "staged": options.staged,
         "all_branches": options.all_branches,
-        "remotes": _planned_up_remotes(repo, all_remotes=options.all_remotes),
+        "remotes": _planned_up_remotes(
+            repo, all_remotes=options.all_remotes, timeout_sec=options.timeout_sec
+        ),
         "exit_code": int(ExitCode.OK),
     }
 

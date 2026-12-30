@@ -80,8 +80,11 @@ def _summarize_single_repo_status(repo: Path, timeout_sec: int = 300) -> dict[st
 
 
 def _probe_subdir_status(child: Path, timeout_sec: int) -> dict[str, Any] | None:
-    if not is_git_repo(child):
-        return None
+    try:
+        if not is_git_repo(child, timeout_sec=timeout_sec):
+            return None
+    except MyGitError as exc:
+        return _error_status_row(child, exc.message)
     return _summarize_single_repo_status(child, timeout_sec)
 
 

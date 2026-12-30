@@ -107,11 +107,13 @@ def run_refresh_single(
 
 
 def _run_batch_child(
-    child: Path, handler: Callable[[Path], dict[str, Any]]
+    child: Path,
+    handler: Callable[[Path], dict[str, Any]],
+    timeout_sec: int = 300,
 ) -> tuple[dict[str, Any], bool]:
-    if not is_git_repo(child):
-        return {"repo": str(child.resolve()), "status": "skipped_non_git"}, False
     try:
+        if not is_git_repo(child, timeout_sec=timeout_sec):
+            return {"repo": str(child.resolve()), "status": "skipped_non_git"}, False
         res = handler(child)
         return res, int(res.get("exit_code", 0)) != 0
     except MyGitError as exc:
@@ -130,14 +132,17 @@ def _exec_batch_children(
     subdirs: list[Path],
     handler: Callable[[Path], dict[str, Any]],
     workers: int,
+    timeout_sec: int = 300,
 ) -> list[tuple[dict[str, Any], bool]]:
     bounded = validate_workers(workers)
     if bounded > 1 and len(subdirs) > 1:
         with ThreadPoolExecutor(max_workers=bounded) as pool:
             return list(
-                pool.map(lambda child: _run_batch_child(child, handler), subdirs)
+                pool.map(
+                    lambda child: _run_batch_child(child, handler, timeout_sec), subdirs
+                )
             )
-    return [_run_batch_child(child, handler) for child in subdirs]
+    return [_run_batch_child(child, handler, timeout_sec) for child in subdirs]
 
 
 def _list_child_dirs(parent: Path) -> list[Path]:
@@ -160,10 +165,11 @@ def run_batch_subdirs(
     handler: Callable[[Path], dict[str, Any]],
     *,
     workers: int = 1,
+    timeout_sec: int = 300,
 ) -> dict[str, Any]:
     """Iterate Git subdirectories isolating per-repo failures (REQ-004, REQ-026)."""
     bounded = validate_workers(workers)
-    pairs = _exec_batch_children(_list_child_dirs(parent), handler, bounded)
+    pairs = _exec_batch_children(_list_child_dirs(parent), handler, bounded, timeout_sec)
     entries, failed = _tally_batch_pairs(pairs)
     code = ExitCode.PARTIAL_FAILURE if failed else ExitCode.OK
     return {

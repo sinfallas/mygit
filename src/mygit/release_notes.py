@@ -167,7 +167,7 @@ def _fit_notes_in_budget(
 def _resolve_from_ref(repo: Path, options: ReleaseNotesOptions) -> str | None:
     if options.from_ref is not None:
         return options.from_ref or None
-    tags = list_semver_tags(repo, options.tag_prefix)
+    tags = list_semver_tags(repo, options.tag_prefix, timeout_sec=options.timeout_sec)
     return tags[-1][1] if tags else None
 
 

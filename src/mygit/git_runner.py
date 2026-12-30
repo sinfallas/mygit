@@ -269,13 +269,16 @@ def run_git_checked(
     return result
 
 
-def is_git_repo(path: Path) -> bool:
+def is_git_repo(path: Path, *, timeout_sec: int = 300) -> bool:
     """Return True if directory itself is a Git repository/worktree root (REQ-004)."""
     if not path.is_dir():
         return False
     if not (path / ".git").exists():
         return False
-    res = run_git(["rev-parse", "--is-inside-work-tree"], GitRunOptions(cwd=path))
+    res = run_git(
+        ["rev-parse", "--is-inside-work-tree"],
+        GitRunOptions(cwd=path, timeout_sec=timeout_sec),
+    )
     return res.returncode == 0 and res.stdout.strip() == "true"
 
 
