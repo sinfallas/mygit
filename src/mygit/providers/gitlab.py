@@ -20,6 +20,7 @@ from mygit.providers.base import (
     parse_api_bool,
     require_api_dict,
     require_api_list,
+    require_repo_name,
 )
 from mygit.version import __version__
 
@@ -62,7 +63,9 @@ class GitLabProvider(ProviderClient):
         return str(val) if val else fallback
 
     def _to_repo_info(self, raw: dict[str, Any]) -> RepoInfo:
-        path_slug = self._str_field(raw, "path") or str(raw["name"])
+        path_slug = self._str_field(raw, "path") or require_repo_name(
+            raw, self.config.name
+        )
         default_full = f"{self.config.namespace}/{path_slug}"
         full_path = self._str_field(raw, "path_with_namespace", default_full)
         ssh_url = self._str_field(raw, "ssh_url_to_repo") or build_ssh_url(
@@ -133,7 +136,10 @@ class GitLabProvider(ProviderClient):
         resp, token = self._raw_request("GET", f"{self._api_base}/projects/{full}")
         if resp.status == 404:
             return None
-        data = ensure_http_ok(resp, provider_name=self.config.name, secrets=(token,))
+        data = require_api_dict(
+            ensure_http_ok(resp, provider_name=self.config.name, secrets=(token,)),
+            self.config.name,
+        )
         return self._to_repo_info(data)
 
     def _lookup_direct_namespace_id(self, encoded_ns: str) -> int | None:
@@ -143,7 +149,10 @@ class GitLabProvider(ProviderClient):
         if resp.status == 404:
             return None
         data = ensure_http_ok(resp, provider_name=self.config.name, secrets=(token,))
-        return int(data["id"]) if isinstance(data, dict) and "id" in data else None
+        if isinstance(data, list):
+            return None
+        obj = require_api_dict(data, self.config.name)
+        return int(obj["id"]) if "id" in obj else None
 
     def _resolve_namespace_id(self) -> int | None:
         encoded = quote(self.config.namespace, safe="")
@@ -153,10 +162,13 @@ class GitLabProvider(ProviderClient):
         resp, token = self._raw_request(
             "GET", f"{self._api_base}/namespaces?search={encoded}&per_page=100"
         )
-        data = ensure_http_ok(resp, provider_name=self.config.name, secrets=(token,))
+        data = require_api_list(
+            ensure_http_ok(resp, provider_name=self.config.name, secrets=(token,)),
+            self.config.name,
+        )
         target = self.config.namespace.lower()
         for entry in data:
-            if str(entry.get("full_path", "")).lower() == target:
+            if str(entry.get("full_path", "")).lower() == target and "id" in entry:
                 return int(entry["id"])
         return None
 
@@ -180,10 +192,13 @@ class GitLabProvider(ProviderClient):
         resp, token = self._raw_request(
             "POST", f"{self._api_base}/projects", payload=payload
         )
-        data = ensure_http_ok(
-            resp,
-            provider_name=self.config.name,
-            secrets=(token,),
-            ok_statuses=(200, 201),
+        data = require_api_dict(
+            ensure_http_ok(
+                resp,
+                provider_name=self.config.name,
+                secrets=(token,),
+                ok_statuses=(200, 201),
+            ),
+            self.config.name,
         )
         return self._to_repo_info(data)

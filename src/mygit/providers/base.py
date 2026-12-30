@@ -168,6 +168,18 @@ def require_api_list(data: Any, provider_name: str) -> list[dict[str, Any]]:
     return data
 
 
+def require_repo_name(
+    raw: Mapping[str, Any], provider_name: str, key: str = "name"
+) -> str:
+    """Validate that a repository JSON payload contains a non-empty string name."""
+    val = raw.get(key)
+    if not isinstance(val, str) or not val.strip():
+        raise AuthNetworkError(
+            f"Provider '{provider_name}' returned repository payload missing '{key}'."
+        )
+    return val
+
+
 def filter_repos(
     repos: Sequence[RepoInfo], pipeline: MirrorPipelineConfig
 ) -> list[RepoInfo]:
@@ -197,6 +209,7 @@ __all__ = [
     "parse_api_bool",
     "require_api_dict",
     "require_api_list",
+    "require_repo_name",
     "retry_delay_sec",
     "validate_same_origin",
 ]

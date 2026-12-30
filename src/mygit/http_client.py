@@ -45,7 +45,7 @@ _METADATA_NETWORKS = (
     ipaddress.ip_network("fd00:ec2::254/128"),
 )
 _NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
-_IPV4_TRANSLATED = ipaddress.ip_network("::ffff:0:0/96")
+_IPV4_TRANSLATED = ipaddress.ip_network("::ffff:0:0:0/96")
 _PRIVATE_NETWORKS = (
     ipaddress.ip_network("10.0.0.0/8"),
     ipaddress.ip_network("172.16.0.0/12"),
@@ -129,14 +129,20 @@ def _is_metadata_ip(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool
     return any(unwrapped in net for net in _METADATA_NETWORKS)
 
 
-def _is_always_blocked_ip(
+def _is_special_blocked_ip(
     addr: ipaddress.IPv4Address | ipaddress.IPv6Address,
 ) -> bool:
+    return addr.is_multicast or addr.is_reserved or addr.is_unspecified
+
+
+def _is_always_blocked_ip(
+    raw_addr: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    unwrapped: ipaddress.IPv4Address | ipaddress.IPv6Address,
+) -> bool:
     return (
-        _is_metadata_ip(addr)
-        or addr.is_multicast
-        or addr.is_reserved
-        or addr.is_unspecified
+        _is_metadata_ip(unwrapped)
+        or _is_special_blocked_ip(raw_addr)
+        or _is_special_blocked_ip(unwrapped)
     )
 
 
@@ -163,7 +169,7 @@ def _is_disallowed_ip(
     allow_private_network: bool = False,
 ) -> bool:
     unwrapped = _unwrap_ip(addr)
-    if _is_always_blocked_ip(unwrapped):
+    if _is_always_blocked_ip(addr, unwrapped):
         return True
     if unwrapped.is_global:
         return False

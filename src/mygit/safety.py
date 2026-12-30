@@ -115,7 +115,7 @@ def _decode_scannable_text(raw: bytes) -> str | None:
 
 
 def _open_nofollow_fd(file_path: Path) -> tuple[int, str | None]:
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
         return os.open(file_path, flags), None
     except OSError as exc:

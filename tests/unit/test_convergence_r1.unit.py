@@ -91,21 +91,36 @@ def test_r1_ssrf_nat64_translated_multicast_and_invalid_ports() -> None:
                 "mygit.http_client.socket.getaddrinfo",
                 return_value=_fake_addrinfo(bad_ip),
             ),
-            pytest.raises(AuthNetworkError),
+            patch(
+                "mygit.http_client.socket.create_connection",
+                side_effect=AssertionError(f"must never dial blocked IP {bad_ip}"),
+            ),
+            pytest.raises(AuthNetworkError, match="Blocked"),
         ):
             http_json_request(spec)
+
+    # Direct IP literal RFC 2765 metadata URL must be blocked at URL validation
+    with pytest.raises(AuthNetworkError, match="Blocked"):
+        http_json_request(
+            HttpRequestSpec(
+                method="GET",
+                url="https://[::ffff:0:169.254.169.254]/latest/meta-data/",
+                headers={},
+                allow_private_network=True,
+            )
+        )
 
     # Invalid ports must never raise unhandled ValueError
     assert redact_url("https://user:secret@example.com:99999/path") == (
         "https://example.com/path"
     )
-    with pytest.raises(AuthNetworkError):
+    with pytest.raises(AuthNetworkError, match="Invalid port"):
         http_json_request(
             HttpRequestSpec(
                 method="GET", url="https://example.com:99999/api", headers={}
             )
         )
-    with pytest.raises(AuthNetworkError):
+    with pytest.raises(AuthNetworkError, match="Invalid port"):
         validate_same_origin(
             "https://example.com/api", "https://example.com:abc/api?page=2"
         )
@@ -328,8 +343,8 @@ def test_r1_release_plan_and_dry_run_do_not_mutate_git(tmp_path: Path) -> None:
     fetch_head.unlink(missing_ok=True)
 
     plan = plan_release(repo, ReleasePlanOptions(release_type="feat", no_fetch=False))
+    assert plan["from_tag"] == "v0.1.0"
     assert plan["new_tag"] == "v0.2.0"
-    assert "v0.1.0" in plan.get("skipped_reserved", [])
     assert not fetch_head.exists()
     assert not (repo / ".git" / "refs" / "tags" / "v0.1.0").exists()
 
@@ -654,4 +669,135 @@ def test_r1_real_python_module_subprocess_and_compose_debian_manifests(
     rules_text = (repo_root / "debian" / "rules").read_text(encoding="utf-8")
     assert "override_dh_auto_test" in rules_text
     assert "addopts=" in rules_text
+    assert "{dir}/tests/unit" in rules_text
     assert run_cli([]) == 0
+
+
+def test_r2_pr_workflow_yaml_and_calm_snippet_execute_cleanly() -> None:
+    """REQ-054: .github/workflows/qa-11x-pr.yml is valid YAML and its CALM script passes."""
+    import importlib.util
+    import textwrap
+
+    repo_root = next(
+        (p for p in Path(__file__).resolve().parents if (p / "debian").is_dir()),
+        Path(__file__).resolve().parents[2],
+    )
+    wf_path = repo_root / ".github" / "workflows" / "qa-11x-pr.yml"
+    wf_text = wf_path.read_text(encoding="utf-8")
+    if importlib.util.find_spec("yaml") is not None:
+        import yaml
+
+        parsed = yaml.safe_load(wf_text)
+        assert isinstance(parsed, dict)
+        steps = parsed["jobs"]["qa-11x-gate"]["steps"]
+        calm_step = next(s for s in steps if "CALM" in s.get("name", ""))
+        run_cmd = str(calm_step["run"])
+    else:
+        run_cmd = wf_text
+    marker = "python3 -c '"
+    assert marker in run_cmd
+    snippet = textwrap.dedent(run_cmd.split(marker, 1)[1].rsplit("'", 1)[0])
+    proc = subprocess.run(
+        [sys.executable, "-c", snippet],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_r2_release_remote_base_parity_and_dry_run_duplicate_tag(
+    tmp_path: Path,
+) -> None:
+    """REQ-036/REQ-037: plan_release uses remote base tag; dry-run rejects remote duplicate."""
+    remote = init_bare_repo(tmp_path / "origin.git")
+    repo = init_local_repo(tmp_path / "work")
+    run_git(["remote", "add", "origin", str(remote)], GitRunOptions(cwd=repo))
+    run_git(["tag", "-a", "v1.0.0", "-m", "v1.0.0"], GitRunOptions(cwd=repo))
+    run_git(["push", "-u", "origin", "main", "--tags"], GitRunOptions(cwd=repo))
+
+    other = tmp_path / "other"
+    subprocess.run(["git", "clone", "-q", str(remote), str(other)], check=True)
+    run_git(["config", "user.email", "t@e.com"], GitRunOptions(cwd=other))
+    run_git(["config", "user.name", "T"], GitRunOptions(cwd=other))
+    run_git(["config", "commit.gpgsign", "false"], GitRunOptions(cwd=other))
+    run_git(["tag", "-a", "v2.0.0", "-m", "v2.0.0"], GitRunOptions(cwd=other))
+    run_git(["push", "origin", "v2.0.0"], GitRunOptions(cwd=other))
+
+    plan = plan_release(repo, ReleasePlanOptions(release_type="patch", no_fetch=False))
+    assert plan["from_tag"] == "v2.0.0"
+    assert plan["new_tag"] == "v2.0.1"
+    assert not (repo / ".git" / "FETCH_HEAD").exists()
+
+    # Dry-run tag on release/v2.0.0 must reject because v2.0.0 already exists on origin
+    run_git(["checkout", "-b", "release/v2.0.0"], GitRunOptions(cwd=repo))
+    with pytest.raises(ConfigError, match="already exists on remote"):
+        create_release_tag(
+            repo,
+            ReleaseTagOptions(dry_run=True, no_fetch=False),
+            SafetyConfig(read_only=True),
+        )
+    assert not (repo / ".git" / "FETCH_HEAD").exists()
+
+
+def test_r2_provider_json_shapes_local_bare_symlinks_upgrade_and_fifos(
+    tmp_path: Path,
+) -> None:
+    """REQ-050/REQ-059/REQ-041: Malformed provider JSON, LocalBare symlinks, upgrade redact, FIFOs."""
+    from mygit.ai_views import _read_regular_bytes_bounded
+    from mygit.providers.base import (
+        require_api_dict,
+        require_api_list,
+        require_repo_name,
+    )
+    from mygit.release import _open_notes_nofollow
+    from mygit.safety import scan_file_content
+    from mygit.upgrade import _format_cmd_failure
+
+    # 1. Provider JSON shape & missing name guards
+    with pytest.raises(AuthNetworkError):
+        require_api_dict([], "gh")
+    with pytest.raises(AuthNetworkError):
+        require_api_list({}, "gh")
+    with pytest.raises(AuthNetworkError):
+        require_repo_name({}, "gh")
+
+    # 2. LocalBareProvider rejects symlink root in ALL 4 methods
+    real_dir = tmp_path / "real_bare"
+    real_dir.mkdir()
+    sym_root = tmp_path / "sym_bare"
+    sym_root.symlink_to(real_dir)
+    lb = LocalBareProvider(
+        ProviderConfig(
+            name="lb",
+            provider_type="local",
+            git_host="localhost",
+            namespace="backups",
+            local_path=sym_root,
+        )
+    )
+    for fn in (
+        lb.check_auth,
+        lb.list_repos,
+        lambda: lb.get_repo("app"),
+        lambda: lb.create_repo("app", private=True),
+    ):
+        with pytest.raises(ConfigError, match="symlink"):
+            fn()
+
+    # 3. upgrade._format_cmd_failure redacts credentials BEFORE slicing [:200]
+    secret_url = "https://alice:SuperSecretPass99@pypi.internal/simple"
+    fake_proc = subprocess.CompletedProcess(
+        ["pip"], 1, stdout="", stderr=("x" * 175) + secret_url
+    )
+    formatted = _format_cmd_failure(fake_proc)
+    assert "SuperSecret" not in formatted
+
+    # 4. Real FIFO paths return/raise immediately without hanging (O_NONBLOCK)
+    fifo = tmp_path / "trap.fifo"
+    os.mkfifo(fifo)
+    assert _read_regular_bytes_bounded(fifo) is None
+    assert scan_file_content(fifo) == "non_regular_file"
+    with pytest.raises(ConfigError, match="regular file"):
+        _open_notes_nofollow(fifo)

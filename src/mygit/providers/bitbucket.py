@@ -23,6 +23,7 @@ from mygit.providers.base import (
     parse_api_bool,
     require_api_dict,
     require_api_list,
+    require_repo_name,
 )
 from mygit.version import __version__
 
@@ -135,7 +136,7 @@ class BitbucketProvider(ProviderClient):
         )
 
     def _to_repo_info(self, raw: dict[str, Any]) -> RepoInfo:
-        slug = _str_field(raw, "slug", str(raw.get("name", "")))
+        slug = _str_field(raw, "slug") or require_repo_name(raw, self.config.name)
         default_full = f"{self.config.namespace}/{slug}"
         full_path = _str_field(raw, "full_name", default_full)
         ssh_url = _extract_ssh_clone_url(raw) or build_ssh_url(self.config, slug)
@@ -208,9 +209,12 @@ class BitbucketProvider(ProviderClient):
         }
         if self.config.project_key:
             payload["project"] = {"key": self.config.project_key}
-        data = self._request_json(
-            "POST",
-            f"{self._api_base}/repositories/{workspace}/{slug}",
-            payload=payload,
+        data = require_api_dict(
+            self._request_json(
+                "POST",
+                f"{self._api_base}/repositories/{workspace}/{slug}",
+                payload=payload,
+            ),
+            self.config.name,
         )
         return self._to_repo_info(data)

@@ -128,25 +128,47 @@ def list_reserved_versions(repo: Path, prefix: str = "v") -> set[SemVer]:
     return reserved
 
 
-def list_remote_reserved_versions(
+def _parse_ls_remote_semver_lines(
+    stdout: str, prefix: str
+) -> tuple[list[tuple[SemVer, str]], set[SemVer]]:
+    tags: dict[SemVer, str] = {}
+    reserved: set[SemVer] = set()
+    for raw in stdout.splitlines():
+        parts = raw.strip().split("\t", 1)
+        if len(parts) != 2 or parts[1].endswith("^{}"):
+            continue
+        ref = parts[1]
+        ver = _extract_ref_version(ref, prefix)
+        if ver is None:
+            continue
+        reserved.add(ver)
+        if ref.startswith("refs/tags/"):
+            tags[ver] = ref.removeprefix("refs/tags/")
+    return sorted(tags.items(), key=lambda item: item[0]), reserved
+
+
+def list_remote_semver_refs(
     repo: Path, remote: str, prefix: str = "v", *, timeout_sec: int = 300
-) -> tuple[set[SemVer], list[str]]:
-    """Inspect remote tags and release branches read-only via git ls-remote."""
+) -> tuple[list[tuple[SemVer, str]], set[SemVer], list[str]]:
+    """Inspect remote SemVer tags and reserved branches read-only via git ls-remote."""
     res = run_git(
         ["ls-remote", "--heads", "--tags", "--", remote],
         GitRunOptions(cwd=repo, timeout_sec=timeout_sec),
     )
     if res.returncode != 0:
-        return set(), [f"Could not fetch from '{remote}'; using local refs."]
-    reserved: set[SemVer] = set()
-    for raw in res.stdout.splitlines():
-        parts = raw.strip().split("\t", 1)
-        if len(parts) != 2 or parts[1].endswith("^{}"):
-            continue
-        ver = _extract_ref_version(parts[1], prefix)
-        if ver is not None:
-            reserved.add(ver)
-    return reserved, []
+        return [], set(), [f"Could not fetch from '{remote}'; using local refs."]
+    tags, reserved = _parse_ls_remote_semver_lines(res.stdout, prefix)
+    return tags, reserved, []
+
+
+def list_remote_reserved_versions(
+    repo: Path, remote: str, prefix: str = "v", *, timeout_sec: int = 300
+) -> tuple[set[SemVer], list[str]]:
+    """Inspect remote tags and release branches read-only via git ls-remote."""
+    _, reserved, warnings = list_remote_semver_refs(
+        repo, remote, prefix, timeout_sec=timeout_sec
+    )
+    return reserved, warnings
 
 
 def find_next_available_version(
@@ -177,6 +199,7 @@ __all__ = [
     "find_previous_semver_tag",
     "format_semver",
     "list_remote_reserved_versions",
+    "list_remote_semver_refs",
     "list_reserved_versions",
     "list_semver_tags",
     "parse_release_branch",

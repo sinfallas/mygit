@@ -22,6 +22,7 @@ from mygit.providers.base import (
     parse_api_bool,
     require_api_dict,
     require_api_list,
+    require_repo_name,
 )
 from mygit.version import __version__
 
@@ -111,7 +112,7 @@ class ForgejoProvider(ProviderClient):
         return data
 
     def _to_repo_info(self, raw: dict[str, Any]) -> RepoInfo:
-        name = str(raw["name"])
+        name = require_repo_name(raw, self.config.name)
         default_full = f"{self.config.namespace}/{name}"
         full_name = _str_field(raw, "full_name", default_full)
         ssh_url = _str_field(raw, "ssh_url") or build_ssh_url(self.config, name)
@@ -239,11 +240,14 @@ class ForgejoProvider(ProviderClient):
                 f"Provider '{self.config.name}': organization '{self.config.namespace}' "
                 "not found; refusing fallback to personal /user/repos."
             )
-        data = ensure_http_ok(
-            resp,
-            provider_name=self.config.name,
-            secrets=(token,),
-            ok_statuses=(200, 201),
+        data = require_api_dict(
+            ensure_http_ok(
+                resp,
+                provider_name=self.config.name,
+                secrets=(token,),
+                ok_statuses=(200, 201),
+            ),
+            self.config.name,
         )
         return self._to_repo_info(data)
 
@@ -259,5 +263,8 @@ class ForgejoProvider(ProviderClient):
         auth = self.check_auth()
         if str(auth["login"]).lower() != self.config.namespace.lower():
             return self._create_org_repo(payload)
-        data = self._request_json("POST", f"{self._api_base}/user/repos", payload)
+        data = require_api_dict(
+            self._request_json("POST", f"{self._api_base}/user/repos", payload),
+            self.config.name,
+        )
         return self._to_repo_info(data)

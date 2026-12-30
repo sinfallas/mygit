@@ -10,7 +10,13 @@ from pathlib import Path
 from typing import Any
 
 from mygit.config import SafetyConfig
-from mygit.errors import AuthNetworkError, ConfigError, ExitCode, MyGitError
+from mygit.errors import (
+    AuthNetworkError,
+    ConfigError,
+    ExitCode,
+    MyGitError,
+    redact_secrets,
+)
 from mygit.fs_safety import strip_sensitive_env
 from mygit.http_client import (
     HttpRequestSpec,
@@ -172,7 +178,9 @@ def _default_run_command(cmd: list[str]) -> subprocess.CompletedProcess[str]:
 
 def _format_cmd_failure(completed: subprocess.CompletedProcess[str]) -> str:
     detail = completed.stderr.strip() or completed.stdout.strip() or "unknown error"
-    return f"Upgrade failed (exit {completed.returncode}): {detail[:200]}"
+    return (
+        f"Upgrade failed (exit {completed.returncode}): {redact_secrets(detail)[:200]}"
+    )
 
 
 def _execute_upgrade_command(info: InstallInfo, runtime: UpgradeRuntime) -> None:

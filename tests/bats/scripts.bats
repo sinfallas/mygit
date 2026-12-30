@@ -716,7 +716,9 @@ EOF
 }
 
 @test "debian/preinst removes unmanaged legacy script and preserves dpkg-owned or non-install actions" {
-  local legacy="$TEST_TMP/mygit.sh"
+  local fake_root="$TEST_TMP/dpkg-root"
+  local legacy="$fake_root/usr/bin/mygit.sh"
+  mkdir -p "$fake_root/usr/bin"
   printf '#!/bin/sh\necho legacy\n' >"$legacy"
   cat >"$MOCK_BIN/dpkg" <<'EOF'
 #!/usr/bin/env bash
@@ -724,7 +726,7 @@ exit "${MOCK_DPKG_RC:-1}"
 EOF
   chmod +x "$MOCK_BIN/dpkg"
   export PATH="$MOCK_BIN:$PATH"
-  export MYGIT_PREINST_LEGACY_BIN="$legacy"
+  export DPKG_ROOT="$fake_root"
 
   # Non-install/upgrade action must preserve file
   MOCK_DPKG_RC=1 run sh "$REPO_ROOT/debian/preinst" abort-upgrade

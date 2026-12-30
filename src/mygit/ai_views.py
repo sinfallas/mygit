@@ -205,7 +205,7 @@ _MAX_UNTRACKED_READ_BYTES = 1024 * 1024
 
 
 def _read_regular_bytes_bounded(path: Path) -> bytes | None:
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     fd = -1
     try:
         fd = os.open(str(path), flags)

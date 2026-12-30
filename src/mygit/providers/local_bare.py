@@ -74,7 +74,14 @@ class LocalBareProvider(ProviderClient):
         """Return True so mirror audit/sync can inspect and create local bare repos."""
         return True
 
+    def _assert_root_not_symlink(self) -> None:
+        if self._root.is_symlink():
+            raise ConfigError(
+                f"Refusing to access local bare mirror through symlink root: {self._root}"
+            )
+
     def _ensure_root_valid(self) -> bool:
+        self._assert_root_not_symlink()
         if self._root.is_dir():
             return True
         if self._root.exists():
@@ -97,6 +104,7 @@ class LocalBareProvider(ProviderClient):
 
     def list_repos(self) -> list[RepoInfo]:
         """List bare Git repositories under local_path sorted by name."""
+        self._assert_root_not_symlink()
         if not self._root.is_dir():
             return []
         entries = sorted(self._root.glob("*.git"))
@@ -108,6 +116,7 @@ class LocalBareProvider(ProviderClient):
 
     def get_repo(self, name: str) -> RepoInfo | None:
         """Return bare repository descriptor if HEAD file exists, else None."""
+        self._assert_root_not_symlink()
         target = self._repo_dir(name)
         if target.is_symlink() or not _is_bare_repo_dir(target):
             return None
@@ -117,10 +126,7 @@ class LocalBareProvider(ProviderClient):
         self, name: str, *, private: bool, description: str = ""
     ) -> RepoInfo:
         """Create local_path if needed and initialize a bare Git repository."""
-        if self._root.is_symlink():
-            raise ConfigError(
-                f"Refusing to initialize local bare mirror inside symlink root: {self._root}"
-            )
+        self._assert_root_not_symlink()
         target = self._repo_dir(name)
         if target.is_symlink():
             raise ConfigError(

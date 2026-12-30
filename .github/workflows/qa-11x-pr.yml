@@ -32,26 +32,26 @@ jobs:
         run: |
           docker compose -f docker-compose.qa.yml run --rm -T -u "$(id -u):$(id -g)" qa-backend \
             python3 -c 'import json, pathlib
-d = json.loads(pathlib.Path("architecture/mygit.calm.json").read_text())
-nodes = d.get("nodes") or []
-rels = d.get("relationships") or []
-ctrls = d.get("controls") or {}
-assert nodes and rels and ctrls, "Invalid CALM manifest"
-node_ids = [n["unique-id"] for n in nodes]
-assert len(node_ids) == len(set(node_ids)), "Duplicate CALM node IDs"
-rel_ids = [r["unique-id"] for r in rels]
-assert len(rel_ids) == len(set(rel_ids)), "Duplicate CALM relationship IDs"
-nset, rset = set(node_ids), set(rel_ids)
-for r in rels:
-    conn = r["relationship-type"]["connects"]
-    assert conn["source"]["node"] in nset and conn["destination"]["node"] in nset, f"Dangling rel {r}"
-for cid, c in ctrls.items():
-    assert c.get("requirements"), f"Control {cid} missing requirements"
-    assert set(c.get("nodes", [])) <= nset and set(c.get("relationships", [])) <= rset, f"Dangling control {cid}"
-b = json.loads(pathlib.Path(".agents/boundaries.json").read_text())
-assert b.get("rules"), "Invalid .agents/boundaries.json"
-q = json.loads(pathlib.Path(".qa-11x.json").read_text())
-assert q.get("schemaVersion") == 3 and q.get("tier") == "enterprise", "Invalid .qa-11x.json"'
+          d = json.loads(pathlib.Path("architecture/mygit.calm.json").read_text())
+          nodes = d.get("nodes") or []
+          rels = d.get("relationships") or []
+          ctrls = d.get("controls") or {}
+          assert nodes and rels and ctrls, "Invalid CALM manifest"
+          node_ids = [n["unique-id"] for n in nodes]
+          assert len(node_ids) == len(set(node_ids)), "Duplicate CALM node IDs"
+          rel_ids = [r["unique-id"] for r in rels]
+          assert len(rel_ids) == len(set(rel_ids)), "Duplicate CALM relationship IDs"
+          nset, rset = set(node_ids), set(rel_ids)
+          for r in rels:
+              conn = r["relationship-type"]["connects"]
+              assert conn["source"]["node"] in nset and conn["destination"]["node"] in nset, f"Dangling rel {r}"
+          for cid, c in ctrls.items():
+              assert c.get("requirements"), f"Control {cid} missing requirements"
+              assert set(c.get("nodes", [])) <= nset and set(c.get("relationships", [])) <= rset, f"Dangling control {cid}"
+          b = json.loads(pathlib.Path(".agents/boundaries.json").read_text())
+          assert b.get("rules_sets"), "Invalid .agents/boundaries.json"
+          q = json.loads(pathlib.Path(".qa-11x.json").read_text())
+          assert q.get("schemaVersion") == 3 and q.get("tier") == "enterprise", "Invalid .qa-11x.json"'
 
       - name: Mutation testing gate (mutmut MSI >= 80%)
         run: make qa-mutation

@@ -33,7 +33,7 @@ from mygit.release_semver import (
     find_next_available_version,
     find_previous_semver_tag,
     format_semver,
-    list_remote_reserved_versions,
+    list_remote_semver_refs,
     list_reserved_versions,
     list_semver_tags,
     parse_release_branch,
@@ -142,11 +142,6 @@ def _sync_remote_refs(
     return []
 
 
-def _latest_semver(repo: Path, prefix: str) -> tuple[SemVer, str | None]:
-    tags = list_semver_tags(repo, prefix)
-    return tags[-1] if tags else ((0, 0, 0), None)
-
-
 def _ancestor_warnings(repo: Path, from_tag: str | None, base_branch: str) -> list[str]:
     if from_tag is None:
         return []
@@ -185,19 +180,31 @@ def _attach_optional_lists(
     return payload
 
 
-def _probe_remote_reserved(
+def _probe_remote_refs(
     repo: Path, options: ReleasePlanOptions
-) -> tuple[set[SemVer], list[str]]:
+) -> tuple[list[tuple[SemVer, str]], set[SemVer], list[str]]:
     if options.no_fetch or not _has_remote(
         repo, options.remote, timeout_sec=options.timeout_sec
     ):
-        return set(), []
-    return list_remote_reserved_versions(
+        return [], set(), []
+    return list_remote_semver_refs(
         repo,
         options.remote,
         options.tag_prefix,
         timeout_sec=options.timeout_sec,
     )
+
+
+def _merge_latest_semver(
+    local_tags: list[tuple[SemVer, str]],
+    remote_tags: list[tuple[SemVer, str]],
+) -> tuple[SemVer, str | None, bool]:
+    local_names = {tag for _, tag in local_tags}
+    merged = sorted({*local_tags, *remote_tags}, key=lambda item: item[0])
+    if not merged:
+        return (0, 0, 0), None, False
+    ver, tag = merged[-1]
+    return ver, tag, tag in local_names
 
 
 def plan_release(repo: Path, options: ReleasePlanOptions) -> dict[str, Any]:
@@ -207,9 +214,11 @@ def plan_release(repo: Path, options: ReleasePlanOptions) -> dict[str, Any]:
     base_branch = _require_allowed_base(
         root, options.base_branches, timeout_sec=options.timeout_sec
     )
-    remote_reserved, warnings = _probe_remote_reserved(root, options)
-    from_ver, from_tag = _latest_semver(root, options.tag_prefix)
-    warnings.extend(_ancestor_warnings(root, from_tag, base_branch))
+    remote_tags, remote_reserved, warnings = _probe_remote_refs(root, options)
+    local_tags = list_semver_tags(root, options.tag_prefix)
+    from_ver, from_tag, is_local_tag = _merge_latest_semver(local_tags, remote_tags)
+    if is_local_tag:
+        warnings.extend(_ancestor_warnings(root, from_tag, base_branch))
     reserved = list_reserved_versions(root, options.tag_prefix) | remote_reserved
     next_ver, skipped = find_next_available_version(
         from_ver, bump_kind, options.step, reserved
@@ -333,7 +342,7 @@ _MAX_NOTES_FILE_BYTES = 1024 * 1024
 
 
 def _open_notes_nofollow(target: Path) -> bytes:
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     fd = -1
     try:
         fd = os.open(str(target), flags)
@@ -522,19 +531,32 @@ def _finalize_release_tag(
     return final_notes
 
 
-def _resolve_tag_sync_warnings(repo: Path, options: ReleaseTagOptions) -> list[str]:
-    if options.dry_run:
-        if options.no_fetch or not _has_remote(
-            repo, options.remote, timeout_sec=options.timeout_sec
-        ):
-            return []
-        _, warnings = list_remote_reserved_versions(
-            repo,
-            options.remote,
-            options.tag_prefix,
-            timeout_sec=options.timeout_sec,
+def _probe_dry_run_tag_remote(
+    repo: Path, target_tag: str, options: ReleaseTagOptions
+) -> list[str]:
+    if options.no_fetch or not _has_remote(
+        repo, options.remote, timeout_sec=options.timeout_sec
+    ):
+        return []
+    remote_tags, _, warnings = list_remote_semver_refs(
+        repo,
+        options.remote,
+        options.tag_prefix,
+        timeout_sec=options.timeout_sec,
+    )
+    if any(tag == target_tag for _, tag in remote_tags):
+        raise ConfigError(
+            f"Release tag '{target_tag}' already exists on remote '{options.remote}'.",
+            hint="Start a new release branch with 'mygit release start'.",
         )
-        return warnings
+    return warnings
+
+
+def _resolve_tag_sync_warnings(
+    repo: Path, target_tag: str, options: ReleaseTagOptions
+) -> list[str]:
+    if options.dry_run:
+        return _probe_dry_run_tag_remote(repo, target_tag, options)
     return _sync_remote_refs(
         repo,
         options.remote,
@@ -556,7 +578,7 @@ def create_release_tag(
     target = _resolve_release_target(
         root, options.tag_prefix, timeout_sec=options.timeout_sec
     )
-    warnings = _resolve_tag_sync_warnings(root, options)
+    warnings = _resolve_tag_sync_warnings(root, target.tag, options)
     _ensure_tag_absent(root, target.tag, timeout_sec=options.timeout_sec)
     base_tag, notes = _compose_tag_notes(root, target, options)
     if options.dry_run:

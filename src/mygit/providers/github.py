@@ -21,6 +21,7 @@ from mygit.providers.base import (
     parse_api_bool,
     require_api_dict,
     require_api_list,
+    require_repo_name,
 )
 from mygit.version import __version__
 
@@ -73,7 +74,7 @@ class GitHubProvider(ProviderClient):
         return data, resp.headers
 
     def _to_repo_info(self, raw: dict[str, Any]) -> RepoInfo:
-        name = str(raw["name"])
+        name = require_repo_name(raw, self.config.name)
         full_name = str(raw.get("full_name") or f"{self.config.namespace}/{name}")
         ssh_url = str(raw.get("ssh_url") or build_ssh_url(self.config, name))
         size = raw.get("size")
@@ -191,4 +192,4 @@ class GitHubProvider(ProviderClient):
             "auto_init": False,
         }
         data, _ = self._request("POST", endpoint, payload=payload)
-        return self._to_repo_info(data)
+        return self._to_repo_info(require_api_dict(data, self.config.name))
