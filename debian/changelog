@@ -1,3 +1,32 @@
+mygit (2.6.1-1) unstable; urgency=medium
+
+  * Harden SSRF and network validation in http_client.py: block RFC 6052 NAT64
+    (64:ff9b::/96), RFC 2765 IPv4-translated (::ffff:0:0:0/96), multicast,
+    reserved, and unspecified IPs while preserving IPv6 loopback (::1) and
+    dual-stack localhost opt-in; handle invalid URL ports fail-closed and
+    redact secrets before truncation across http_client, tokens, and upgrade.
+  * Enforce fail-closed boolean and JSON shape validation (parse_api_bool,
+    require_api_dict/list/repo_name) across GitHub, Forgejo, Bitbucket, and
+    GitLab providers (strict ASCII monotonic X-Next-Page, 404-only group
+    fallback, strict namespace ID parsing); guard LocalBareProvider against
+    symlink roots on all operations and add O_NONBLOCK to all O_NOFOLLOW
+    readers against FIFO hangs.
+  * Wire configured token_env names into subprocess stripping
+    (scoped_extra_strip_env), enforce 0600 checks before reading config.toml
+    and token_file, harden safety_staged.py with --literal-pathspecs and
+    submodule skipping, and switch release plan/dry-run checks to read-only
+    git ls-remote.
+  * Improve multi-remote/batch reliability and portability: isolate per-remote
+    push and per-repo status-all/batch timeouts, propagate timeout_sec across
+    all Git workflows, force LC_ALL=C and errors=replace in git_runner, handle
+    spaced remote paths and bare worktrees, harden timer.py systemd escaping,
+    agent_init.py, ai_views.py, mirror_audit.py, and debian/preinst DPKG_ROOT.
+  * Upgrade QA-11X Enterprise governance and schemas to v3.30.1, expand
+    unit/BATS/property-based L14 tests (257 unit tests, 98.21% coverage,
+    mutmut 9-module MSI 81.10%), and validate with mygit-lab 6/6 Ground-Truth.
+
+ -- Jesus Palencia <sinfallas@gmail.com>  Wed, 30 Dec 2026 18:35:00 +0000
+
 mygit (2.6.0-1) unstable; urgency=medium
 
   * Harden pre-commit secret scanning (-uall untracked recursion, real staged

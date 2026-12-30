@@ -4,6 +4,8 @@ All notable changes to **mygit** are documented in this file (Keep a Changelog /
 
 ## [Unreleased]
 
+## [2.6.1] - 2026-12-30
+
 ### Security
 - **Convergence Round 1 Hardening (`REQ-002`, `REQ-008`, `REQ-023`, `REQ-050`, `REQ-052`, `REQ-055`, `REQ-056`, `REQ-059`):**
   - Blocked SSRF/cloud-metadata bypasses via RFC 6052 NAT64 (`64:ff9b::/96`), RFC 2765 IPv4-translated (`::ffff:0:0:0/96`), multicast, reserved, and unspecified IPs in `http_client.py`, handled out-of-range/non-numeric URL ports fail-closed (`AuthNetworkError`), and redacted secrets BEFORE truncation slicing in `http_client.py` (`[:200]`), `tokens.py` (`[:160]`), and `upgrade.py` (`[:200]`).
