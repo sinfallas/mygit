@@ -1,0 +1,82 @@
+.TH MYGIT 1 "January 2027" "mygit 2.6.1" "User Commands"
+.SH NAME
+mygit \- pure Python stdlib CLI for Git automation, multi-remote pushes, mirroring, and AI agents
+.SH SYNOPSIS
+.B mygit
+[\fB\-h\fR] [\fB\-\-version\fR] [\fB\-\-json\fR] [\fB\-\-pretty\fR] [\fB\-\-config\fR \fIPATH\fR] \fICOMMAND\fR [\fIARGS\fR...]
+.SH DESCRIPTION
+.B mygit
+is a zero-external-dependency Python 3 standard-library CLI designed for Git
+automation, multi-remote pushes, repository mirroring, parallel worktrees,
+SemVer releases, and token-efficient AI coding agent workflows.
+.SH GLOBAL OPTIONS
+.TP
+.B \-h, \-\-help
+Show help message and exit.
+.TP
+.B \-\-version
+Show program version and exit.
+.TP
+.B \-\-json
+Emit minified structured JSON output on stdout.
+.TP
+.B \-\-pretty
+Emit pretty-printed JSON output on stdout.
+.TP
+.B \-\-config \fIPATH\fR
+Path to TOML configuration file (default: \fI~/.config/mygit/config.toml\fR).
+.SH COMMANDS
+.TP
+.B context
+Emit a compact repository snapshot for AI agents (\fB\-\-recent\fR, \fB\-\-with\-diff\-stat\fR).
+.TP
+.B diff\-summary
+Emit token-efficient diff summary excluding lockfiles and binaries (\fB\-\-stat\-only\fR).
+.TP
+.B log\-compact
+Emit compact single-line commit log with strict byte cap (\fB\-n\fR).
+.TP
+.B status\-all
+Inspect read-only Git status across subdirectories (\fB\-\-only\-dirty\fR).
+.TP
+.B doctor
+Verify local Git, SSH, GPG, and forge API connectivity.
+.TP
+.B capabilities
+Emit machine-readable subcommands, flags, and exit codes.
+.TP
+.B up, up\-all, sup, sup\-all
+Stage, commit, and push changes (with optional GPG signing in \fBsup\fR).
+.TP
+.B refresh, refresh\-all
+Fetch and rebase current or multiple repositories.
+.TP
+.B unlock, unlock\-all
+Remove stale \fI.git/*.lock\fR files safely.
+.TP
+.B reset\-soft, reset\-hard
+Reset HEAD~1 softly or hard (requires \fB\-\-yes\fR for hard reset).
+.TP
+.B config, sconfig
+Configure Git identity and GPG commit signing.
+.TP
+.B wt \fIcreate|list|rm|clean|add\fR
+Manage parallel Git worktrees.
+.TP
+.B push, remotes, mirror
+Push to multiple remotes, manage remote definitions, and sync repository mirrors.
+.TP
+.B release \fIplan|start|notes|tag\fR
+Automate SemVer release planning, notes, and tagging (alias: \fBrel\fR).
+.TP
+.B init, agent\-init, workspace, timer, upgrade
+Initialize \fIconfig.toml\fR (0600), emit AI agent snippets, bootstrap workspaces, manage non-root systemd user timers, or check upgrades.
+.SH ENVIRONMENT
+.TP
+.B MYGIT_READ_ONLY=1
+Enforce strict read-only mode (blocks all mutating Git and remote operations).
+.SH SEE ALSO
+.BR git (1),
+.BR myapt (1)
+.SH AUTHOR
+Jesus Palencia <sinfallas@gmail.com> (Tecno Consultores)

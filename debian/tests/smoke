@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+
+status="$(dpkg-query -W -f='${Status}\n' mygit)"
+test "$status" = "install ok installed"
+command -v mygit >/dev/null
+mygit --version | grep -q "mygit"
+mygit --help >/dev/null
+dpkg -L mygit | grep -q "man1/mygit.1.gz"
+dpkg -L mygit | grep -q "bash-completion/completions/mygit"
+echo "AUTOPKGTEST_SMOKE_PASS: mygit"

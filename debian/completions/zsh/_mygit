@@ -1,0 +1,15 @@
+#compdef mygit
+
+_mygit() {
+  local -a subcommands=('up' 'up-all' 'sup' 'sup-all' 'refresh' 'refresh-all' 'unlock' 'unlock-all' 'reset-soft' 'reset-hard' 'config' 'sconfig' 'wt' 'wt-add' 'wt-list' 'wt-rm' 'push' 'remotes' 'mirror' 'init' 'doctor' 'context' 'diff-summary' 'log-compact' 'status-all' 'upgrade' 'capabilities' 'agent-init' 'workspace' 'timer' 'release' 'rel')
+  local -a options=('-h' '--help' '--version' '--json' '--pretty' '--config' '--dry-run' '--only-dirty' '--recent' '--with-diff-stat' '--stat-only' '--quiet-ok' '--yes')
+  if (( CURRENT == 2 )); then
+    _describe -t commands 'command' subcommands
+    _describe -t options 'option' options
+  else
+    _describe -t options 'option' options
+    _files
+  fi
+}
+
+_mygit "$@"

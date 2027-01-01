@@ -1,3 +1,25 @@
+mygit (2.6.1-3) unstable; urgency=low
+
+  * Add Debian watch v4 tracking upstream sinfallas/mygit GitHub tags.
+  * Add Debian manpages for all packaged CLI binaries.
+  * Install bash, zsh, and fish vendor shell completions.
+  * Add DEP-8 autopkgtest superficial smoke suite (debian/tests/control).
+
+ -- Jesus Palencia <sinfallas@gmail.com>  Fri, 01 Jan 2027 19:00:00 -0400
+
+mygit (2.6.1-2) unstable; urgency=medium
+
+  * Harden Launchpad Debian packaging for mygit (Ola 3):
+    - Add python3-wheel to Build-Depends, drop unused test-only Build-Depends
+      under PYBUILD_DISABLE=test, and add Multi-Arch: foreign.
+    - Remove superfluous file patterns and orphaned MIT stanza from
+      debian/copyright matching the trimmed Launchpad source tree.
+    - Scope /usr/bin/mygit.sh cleanup in debian/preinst to installs and
+      upgrades < 2.0.0-1 with symlink support and explicit abort-* arms.
+    - Add debian/docs (README.md) and remove legacy AUTHORS/COPYING files.
+
+ -- Jesus Palencia <sinfallas@gmail.com>  Fri, 01 Jan 2027 18:05:00 -0400
+
 mygit (2.6.1-1) unstable; urgency=medium
 
   * Harden SSRF and network validation in http_client.py: block RFC 6052 NAT64

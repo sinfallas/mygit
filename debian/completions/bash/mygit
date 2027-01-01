@@ -1,0 +1,14 @@
+# Bash completion for mygit
+_mygit_completions() {
+    local cur="${COMP_WORDS[COMP_CWORD]}"
+    if [[ "${COMP_CWORD}" -eq 1 && "${cur}" != -* ]]; then
+        mapfile -t COMPREPLY < <(compgen -W "up up-all sup sup-all refresh refresh-all unlock unlock-all reset-soft reset-hard config sconfig wt wt-add wt-list wt-rm push remotes mirror init doctor context diff-summary log-compact status-all upgrade capabilities agent-init workspace timer release rel" -- "${cur}")
+        return 0
+    fi
+    if [[ "${cur}" == -* ]]; then
+        mapfile -t COMPREPLY < <(compgen -W "-h --help --version --json --pretty --config --dry-run --only-dirty --recent --with-diff-stat --stat-only --quiet-ok --yes" -- "${cur}")
+        return 0
+    fi
+    mapfile -t COMPREPLY < <(compgen -W "up up-all sup sup-all refresh refresh-all unlock unlock-all reset-soft reset-hard config sconfig wt wt-add wt-list wt-rm push remotes mirror init doctor context diff-summary log-compact status-all upgrade capabilities agent-init workspace timer release rel -h --help --version --json --pretty --config --dry-run --only-dirty --recent --with-diff-stat --stat-only --quiet-ok --yes" -f -- "${cur}")
+}
+complete -F _mygit_completions mygit
