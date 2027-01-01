@@ -11,11 +11,24 @@ is_dpkg_owned() {
   fi
 }
 
-case "$1" in
-  install | upgrade)
-    if [ -e "${LEGACY_BIN}" ] && ! is_dpkg_owned; then
+case "${1:-}" in
+  install)
+    if { [ -e "${LEGACY_BIN}" ] || [ -L "${LEGACY_BIN}" ]; } && ! is_dpkg_owned; then
       rm -f "${LEGACY_BIN}"
     fi
+    ;;
+  upgrade)
+    if [ -z "${2:-}" ] || dpkg --compare-versions "$2" lt "2.0.0-1"; then
+      if { [ -e "${LEGACY_BIN}" ] || [ -L "${LEGACY_BIN}" ]; } && ! is_dpkg_owned; then
+        rm -f "${LEGACY_BIN}"
+      fi
+    fi
+    ;;
+  abort-upgrade)
+    ;;
+  *)
+    echo "preinst called with unknown argument '${1:-}'" >&2
+    exit 1
     ;;
 esac
 
